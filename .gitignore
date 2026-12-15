@@ -1,0 +1,8 @@
+build/
+roms/
+*.z64
+*.v64
+*.n64
+*.rom
+out/
+.DS_Store
