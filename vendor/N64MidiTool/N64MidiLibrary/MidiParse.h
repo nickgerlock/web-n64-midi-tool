@@ -366,7 +366,7 @@ private:
 	CString mainFolder;
 
 	BOOL hiddenExec (PTSTR pCmdLine, CString currentDirectory);
-	BOOL CMidiParse::hiddenExec (PTSTR pCmdLine, CString currentDirectory, HANDLE out);
+	BOOL hiddenExec (PTSTR pCmdLine, CString currentDirectory, HANDLE out);
 
 	bool IsOverlap(float x1, float x2, float y1, float y2);
 	int GetSizeFile(CString filename);

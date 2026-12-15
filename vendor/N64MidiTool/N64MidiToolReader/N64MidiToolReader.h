@@ -10,7 +10,7 @@
 	#define MIDI_READER_API
 #endif
 
-#include "..\N64MidiLibrary\MidiParse.h"
+#include "../N64MidiLibrary/MidiParse.h"
 #include <vector>
 
 struct MidiConfig

@@ -6,3 +6,5 @@ roms/
 *.rom
 out/
 .DS_Store
+web/n64midi.js
+web/n64midi.wasm

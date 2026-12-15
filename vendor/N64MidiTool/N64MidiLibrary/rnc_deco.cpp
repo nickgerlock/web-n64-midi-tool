@@ -475,6 +475,10 @@ unsigned char RncDecoder::get_byte(const unsigned char*& inputptr, int& inpOffse
 
 BOOL RncDecoder::hiddenExec (PTSTR pCmdLine, CString currentDirectory)
 {
+#ifndef _WIN32
+	MessageBox(NULL, "Running external programs is not supported in the web build", "Error", NULL);
+	return FALSE;
+#else
    STARTUPINFO si;
    PROCESS_INFORMATION processInfo;
    ZeroMemory(&si, sizeof(si));
@@ -504,6 +508,7 @@ BOOL RncDecoder::IsFileExist(LPSTR lpszFilename)
 		return FALSE;
 	else 
 		return TRUE;
+#endif // _WIN32
 }
 
 bool RncDecoder::CompressRNCFile(CString mainFolder, CString inputFile, CString outputFile, bool useRNX)

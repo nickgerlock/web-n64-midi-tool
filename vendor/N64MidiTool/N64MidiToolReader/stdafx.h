@@ -4,6 +4,10 @@
 
 #pragma once
 
+#ifndef _WIN32
+#include <afxcompat.h>  // web port: MFC/Win32 stand-ins
+#else
+
 #ifndef VC_EXTRALEAN
 #define VC_EXTRALEAN            // Exclude rarely-used stuff from Windows headers
 #endif
@@ -36,4 +40,4 @@
 #include <afxcmn.h>                     // MFC support for Windows Common Controls
 #endif // _AFX_NO_AFXCMN_SUPPORT
 
-
+#endif // _WIN32

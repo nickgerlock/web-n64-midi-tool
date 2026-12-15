@@ -20998,6 +20998,11 @@ void CMidiParse::ExportToMidi(CString gameName, unsigned char* gamebuffer, int g
 		fwrite(gamebuffer, 1, gamebufferSize, outTempROM);
 		fclose(outTempROM);
 
+#ifndef _WIN32
+		MessageBox(NULL, "ZipSng games need 7z.exe, which is not supported in the web build", "Error", NULL);
+		CString tempStr;
+		return;
+#else
 		SECURITY_ATTRIBUTES sa;
 		sa.nLength = sizeof(sa);
 		sa.lpSecurityDescriptor = NULL;
@@ -21023,6 +21028,7 @@ void CMidiParse::ExportToMidi(CString gameName, unsigned char* gamebuffer, int g
 		}
 
 		CloseHandle(h);
+#endif // _WIN32
 
 
 		FILE* inFile = fopen(mainFolder + "templist.txt", "r");
@@ -32137,6 +32143,10 @@ void CMidiParse::MKProtoSSEQToMidi(unsigned char* ROM, int romSize, byte* inputM
 
 BOOL CMidiParse::hiddenExec (PTSTR pCmdLine, CString currentDirectory)
 {
+#ifndef _WIN32
+	MessageBox(NULL, "Running external programs is not supported in the web build", "Error", NULL);
+	return FALSE;
+#else
    STARTUPINFO si;
    PROCESS_INFORMATION processInfo;
    ZeroMemory(&si, sizeof(si));
@@ -32157,10 +32167,15 @@ BOOL CMidiParse::hiddenExec (PTSTR pCmdLine, CString currentDirectory)
 		}
    }   
    return true;
+#endif // _WIN32
 }
 
 BOOL CMidiParse::hiddenExec (PTSTR pCmdLine, CString currentDirectory, HANDLE out)
 {
+#ifndef _WIN32
+	MessageBox(NULL, "Running external programs is not supported in the web build", "Error", NULL);
+	return FALSE;
+#else
 	::SetCurrentDirectory(currentDirectory);
    STARTUPINFO si;
    PROCESS_INFORMATION processInfo;
@@ -32194,4 +32209,5 @@ BOOL CMidiParse::hiddenExec (PTSTR pCmdLine, CString currentDirectory, HANDLE ou
 		}
    }   
    return true;
+#endif // _WIN32
 }

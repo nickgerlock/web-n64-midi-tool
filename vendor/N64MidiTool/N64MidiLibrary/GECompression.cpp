@@ -197,6 +197,10 @@ unsigned long GECompression::GetNBitsAndPreserve(int nBits)
 
 BOOL GECompression::hiddenExec (PTSTR pCmdLine, CString currentDirectory)
 {
+#ifndef _WIN32
+	MessageBox(NULL, "Running external programs is not supported in the web build", "Error", NULL);
+	return FALSE;
+#else
    STARTUPINFO si;
    PROCESS_INFORMATION processInfo;
    ZeroMemory(&si, sizeof(si));
@@ -217,6 +221,7 @@ BOOL GECompression::hiddenExec (PTSTR pCmdLine, CString currentDirectory)
 		}
    }   
    return true;
+#endif // _WIN32
 }
 
 BOOL GECompression::IsFileExist(LPSTR lpszFilename)
