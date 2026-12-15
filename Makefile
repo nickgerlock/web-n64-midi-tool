@@ -47,3 +47,19 @@ clean:
 	rm -rf build
 
 .PHONY: all clean
+
+# Debug build with symbols and assertions, for crash stack traces:
+#   make debug && N64MIDI_DEBUG=1 node tools/cli.mjs ...
+DBG_DIR  := build/debug
+DBG_OBJS := $(patsubst %.cpp,$(DBG_DIR)/obj/%.o,$(SRCS))
+
+debug: $(DBG_DIR)/n64midi.js
+
+$(DBG_DIR)/n64midi.js: $(DBG_OBJS)
+	$(CXX) $(DBG_OBJS) $(subst -O2,-O0 -g -sASSERTIONS=2 -sSAFE_HEAP=1,$(LDFLAGS)) -o $@
+
+$(DBG_DIR)/obj/%.o: %.cpp compat/afxcompat.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(subst -O2,-O0 -g,$(CXXFLAGS)) -c $< -o $@
+
+.PHONY: debug

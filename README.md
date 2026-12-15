@@ -30,6 +30,7 @@ node tools/cli.mjs games "goldeneye"                              # find the exa
 node tools/cli.mjs list   path/to/rom.z64 "GoldenEye 007 (U)"     # list songs
 node tools/cli.mjs export path/to/rom.z64 "GoldenEye 007 (U)" out/          # all songs as MIDI
 node tools/cli.mjs export path/to/rom.z64 "GoldenEye 007 (U)" out/ --raw    # raw sequence data
+ROM_DIR=~/path/to/roms tools/testroms.sh out   # every ROM in tools/testroms.txt
 #   options: --song N  --separate  --loops N  --extend  --debug
 ```
 
@@ -47,6 +48,29 @@ and choosing the wrong game can read garbage or crash the module.
   `mainFolder == "\\"`. In Emscripten's in-memory file system that is just a
   file whose name starts with a backslash, which works consistently.
 - `.n64` (little-endian) ROMs are byte-swapped too; the original only handled `.v64`.
+- `gameconfigmidi.ini`: removed the `:` from the Majora's Mask song name "...the
+  legend of zelda: link's awakening dx" (10 entries). The tool parses a song entry
+  by counting its colons, and for these games the entry includes the name, so the
+  extra colon made it misread the entry and crash.
+
+## Test results (2026-12-15, `tools/testroms.sh`, 30 USA ROMs)
+
+All 30 export without crashing: 2,662 MIDI files. The remaining oddities are
+upstream behaviour, not port differences:
+
+- **Empty songs** in Star Fox 64 (21), Majora's Mask (9), Ocarina of Time (3): the
+  sequence table entries are aliases (length 0), 16-byte stubs, or the SFX
+  sequence. The original has nothing to write for these either.
+- **Banjo-Tooie** (21 files): the MIDI header's track count comes from the song
+  header, but empty track slots are skipped, so the header claims more tracks than
+  the file has. Most players don't mind.
+- **8 files** (Banjo-Kazooie, DK64, DKR, Mario Party 3, Smash Bros.): the converter
+  hit an event type it doesn't know and wrote `XX ERROR MISSING PARSE OF TYPE` text
+  into the track, as the original does.
+
+`make debug` builds with symbols; run the CLI with `N64MIDI_DEBUG=1` to get named
+stack traces. Map a crash offset to a source line with
+`$(em-config LLVM_ROOT)/llvm-dwarfdump --lookup=<offset - code section start> build/debug/n64midi.wasm`.
 
 ## Not supported yet
 
@@ -57,8 +81,8 @@ calls them is stubbed (`#ifndef _WIN32`) and reports "not supported in the web b
 
 | Program | Used for | Affects | Replacement idea |
 |---|---|---|---|
-| `seq64.exe` | MIDI export via `Release/romdesc/*.xml` | Game types `Seq64Mario`, `Seq64Zelda`, `Yaz0Seq64`: Super Mario 64, Mario Kart 64, Zelda OoT / MM, Yoshi's Story (11 ini entries) | seq64 is GPLv3 (https://github.com/sauraen/seq64): compile it to wasm (fine for local use) or reimplement its MIDI export |
-| `7z.exe` | Listing and extracting `.sng` files from a zip archive inside the ROM | Game type `ZipSng` (3 ini entries) | A JS unzip library (e.g. fflate) |
+| `seq64.exe` | MIDI export via `Release/romdesc/*.xml` for game types `Seq64Mario`, `Seq64Zelda`, `Yaz0Seq64` | **No active games.** Every such ini entry (SM64, MK64, Zelda, Yoshi's Story, Animal Crossing) is commented out; those games now use the built-in EAD parser (`EADMario`, `EADZelda`, `Yaz0EADZelda`) | Only needed if someone re-enables those entries. seq64 is GPLv3 (https://github.com/sauraen/seq64) |
+| `7z.exe` | Listing and extracting `.sng` files from a zip archive inside the ROM | Game type `ZipSng`: V-Rally Edition 99 (E/J/U) | A JS unzip library (e.g. fflate) |
 | `MikIT.exe` | Rendering DCM tracker files to WAV for the Play button | Preview only | Drop, or browser playback |
 | `gzip.exe` | Recompressing Rare-format data when importing songs (`GECompression`) | Import only | zlib (Emscripten `-sUSE_ZLIB=1`) |
 | `rncencode.exe` | RNC compression when importing | Import only | Port an open-source RNC packer. Not shipped in upstream `Release/` |

@@ -216,7 +216,13 @@ API int n64_song_count() { return (int)g_songs.size(); }
 API int n64_instrument_count() { return g_numberInstruments; }
 
 // The song's entry as the original tool lists it ("ADDRESS:SIZE[...]").
-API const char* n64_song_label(int i) { return (i >= 0 && i < (int)g_songs.size()) ? ret(g_songs[(size_t)i]) : ""; }
+API const char* n64_song_label(int i) {
+    if (i < 0 || i >= (int)g_songs.size()) return "";
+    CString s = g_songs[(size_t)i];
+    s.Replace("\r", "");
+    s.Replace("\n", "");
+    return ret(s.Trim());
+}
 
 // The song's name from the ini, if it has one.
 API const char* n64_song_name(int i) {

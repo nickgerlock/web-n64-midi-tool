@@ -1,10 +1,10 @@
-build/
-roms/
-*.z64
-*.v64
+.DS_Store
 *.n64
 *.rom
+*.v64
+*.z64
+build/
 out/
-.DS_Store
+roms/
 web/n64midi.js
 web/n64midi.wasm
