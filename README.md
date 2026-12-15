@@ -1,3 +1,6 @@
+# AI SLOP WARNING
+All of the text below is AI slop. Do not read it unless you are okay taking psychic damage.
+
 # web-n64-midi-tools
 
 A browser port of [N64MidiTool](https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool):
