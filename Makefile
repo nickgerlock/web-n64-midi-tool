@@ -31,7 +31,15 @@ LDFLAGS := -O2 -fwasm-exceptions \
 
 OUT := build/n64midi.js
 
-all: $(OUT) web/n64midi.js
+all: $(OUT) web/n64midi.js web/gameconfigmidi.ini
+
+web/gameconfigmidi.ini: vendor/N64MidiTool/Release/gameconfigmidi.ini
+	cp $< $@
+
+# The page uses a module worker, which browsers won't load from file:// URLs.
+serve: all
+	@echo "Open http://localhost:8064/"
+	python3 -m http.server 8064 --bind 127.0.0.1 --directory web
 
 $(OUT): $(OBJS)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@
@@ -46,7 +54,7 @@ $(OBJ_DIR)/%.o: %.cpp compat/afxcompat.h
 clean:
 	rm -rf build
 
-.PHONY: all clean
+.PHONY: all clean serve
 
 # Debug build with symbols and assertions, for crash stack traces:
 #   make debug && N64MIDI_DEBUG=1 node tools/cli.mjs ...

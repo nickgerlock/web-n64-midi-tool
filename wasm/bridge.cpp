@@ -10,6 +10,7 @@
 #include "stdafx.h"
 #include "../vendor/N64MidiTool/N64MidiToolReader/N64MidiToolReader.h"
 #include "../vendor/N64MidiTool/N64MidiLibrary/rnc_deco.h"
+#include "../vendor/N64MidiTool/N64MidiLibrary/yaz0.h"
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -120,6 +121,40 @@ void runExportToMidi(int index, const CString& outputName) {
         g_compressed, hasLoopPoint, loopStart, loopEnd, false, g_separateByInstrument, g_debugTextFile,
         extra, extra2, g_writeOutLoops, g_loopWriteCount, g_extendTracksToHighest, g->extraGameMidiInfo,
         usePitchBend, g_pitchBendSensitivity, false);
+}
+
+// Nintendo (EAD) formats: the song entry is "TABLE:DATA:INDEX[:TABLE2]", not
+// "ADDRESS:SIZE", so the generic raw export (which copies SIZE bytes from
+// ADDRESS) would dump megabytes of unrelated ROM. This finds the sequence's
+// real range the same way ExportToMidi does. Returns false for other types.
+bool eadSequenceRange(int index, unsigned long& seqStart, unsigned long& seqLength, bool& handled) {
+    unsigned long address, size, extra, extra2;
+    parseSong(g_songs[(size_t)index], address, size, extra, extra2);
+    handled = true;
+    auto L = [](const unsigned char* p) { return CN64MidiToolReader::CharArrayToLong(const_cast<unsigned char*>(p)); };
+    if (typeIs("EADMario")) {
+        if (address + 4 + extra * 8 + 8 > (unsigned long)g_romSize) return false;
+        seqStart = size + L(&g_rom[address + 4 + extra * 8]);
+        seqLength = L(&g_rom[address + 4 + extra * 8 + 4]);
+    } else if (typeIs("EADZelda") || typeIs("EADStarFox")) {
+        if (address + 0x10 + extra * 0x10 + 8 > (unsigned long)g_romSize) return false;
+        seqStart = size + L(&g_rom[address + 0x10 + extra * 0x10]);
+        seqLength = L(&g_rom[address + 0x10 + extra * 0x10 + 4]);
+    } else if (typeIs("Yaz0EADZelda")) {
+        YAZ0 yaz0;
+        int compressedSize = -1;
+        int sizeUncompressed = yaz0.yaz0_get_size(&g_rom[address]);
+        if (sizeUncompressed <= 0) return false;
+        std::vector<unsigned char> code((size_t)sizeUncompressed);
+        if (yaz0.yaz0_decode(&g_rom[address], code.data(), compressedSize) == 0) return false;
+        if (extra2 + 0x10 + extra * 0x10 + 8 > code.size()) return false;
+        seqStart = size + L(&code[extra2 + 0x10 + extra * 0x10]);
+        seqLength = L(&code[extra2 + 0x10 + extra * 0x10 + 4]);
+    } else {
+        handled = false;
+        return false;
+    }
+    return seqStart + seqLength <= (unsigned long)g_romSize;
 }
 
 }  // namespace
@@ -286,7 +321,17 @@ API int n64_export_raw(int i, const char* outDir) {
     CString base = CString(outDir) + "/" + baseName(i, address);
 
     try {
-        if (isTrackerType()) {
+        unsigned long seqStart = 0, seqLength = 0;
+        bool ead = false;
+        bool eadOk = eadSequenceRange(i, seqStart, seqLength, ead);
+        if (ead) {
+            if (!eadOk) { MessageBox(NULL, "Sequence table entry is out of range", "Error", 0u); return 0; }
+            if (seqLength == 0) { MessageBox(NULL, "Entry has no data of its own (an alias of another song)", "Skipped", 0u); return 0; }
+            FILE* f = fopen(base + ".bin", "wb");
+            if (!f) { MessageBox(NULL, "Cannot Write File", "Error", 0u); return 0; }
+            fwrite(&g_rom[seqStart], 1, seqLength, f);
+            fclose(f);
+        } else if (isTrackerType()) {
             // The dialog exports these through the MIDI path even for "raw".
             runExportToMidi(i, base + "." + exportExtension());
         } else if (typeIs("RNCSeq") && g_compressed) {

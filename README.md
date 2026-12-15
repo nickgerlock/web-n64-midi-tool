@@ -13,7 +13,7 @@ everything runs locally and the ROM never leaves the machine.
 | `compat/` | Stand-ins for the MFC / Win32 pieces the library uses (`CString`, `MessageBox`, ...) |
 | `wasm/bridge.cpp` | C API over the library, doing what the Windows dialog did on load / export |
 | `tools/cli.mjs` | Node runner for testing the WebAssembly build without a browser |
-| `web/` | The web page (Phase 3) |
+| `web/` | The web page: `app.js` (UI), `worker.js` (runs the wasm build), `rom.js` (header + game guess), `zip.js` |
 
 ## Build
 
@@ -23,6 +23,17 @@ Needs Emscripten and Node.js (`brew install emscripten node`).
 make            # -> build/n64midi.{js,wasm}, copied into web/
 ```
 
+## Run the page
+
+```sh
+make serve      # then open http://localhost:8064/
+```
+
+Drop a ROM on the page. The game is guessed from the ROM header (29 of the 30
+test ROMs guess right); check it, and pick another entry if needed. Songs can be
+exported one at a time or all at once as a zip. If the converter crashes (usually
+the wrong game for the ROM), it is restarted and the ROM reloaded automatically.
+
 ## Test from the command line
 
 ```sh
@@ -31,6 +42,7 @@ node tools/cli.mjs list   path/to/rom.z64 "GoldenEye 007 (U)"     # list songs
 node tools/cli.mjs export path/to/rom.z64 "GoldenEye 007 (U)" out/          # all songs as MIDI
 node tools/cli.mjs export path/to/rom.z64 "GoldenEye 007 (U)" out/ --raw    # raw sequence data
 ROM_DIR=~/path/to/roms tools/testroms.sh out   # every ROM in tools/testroms.txt
+ROM_DIR=~/path/to/roms node tools/test-web.mjs # page logic: worker, game guess, zip
 #   options: --song N  --separate  --loops N  --extend  --debug
 ```
 
@@ -48,6 +60,10 @@ and choosing the wrong game can read garbage or crash the module.
   `mainFolder == "\\"`. In Emscripten's in-memory file system that is just a
   file whose name starts with a backslash, which works consistently.
 - `.n64` (little-endian) ROMs are byte-swapped too; the original only handled `.v64`.
+- Raw export for the Nintendo formats (`EADMario`, `EADZelda`, `EADStarFox`,
+  `Yaz0EADZelda`) writes the song's actual sequence bytes, read from the song
+  table. The original's generic raw export copied "size" bytes from "address",
+  which for these entries means megabytes of unrelated ROM.
 - `gameconfigmidi.ini`: removed the `:` from the Majora's Mask song name "...the
   legend of zelda: link's awakening dx" (10 entries). The tool parses a song entry
   by counting its colons, and for these games the entry includes the name, so the
