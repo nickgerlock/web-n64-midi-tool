@@ -35,7 +35,8 @@ function call(cmd, args) {
   });
 }
 
-const { readHeader, guessGame } = await import(pathToFileURL(path.join(web, 'rom.js')).href);
+const { readHeader, guessGame, findSfxEntry } = await import(pathToFileURL(path.join(web, 'rom.js')).href);
+const { describeFormat, visibleOptions } = await import(pathToFileURL(path.join(web, 'formats.js')).href);
 const { makeZip } = await import(pathToFileURL(path.join(web, 'zip.js')).href);
 
 let failures = 0;
@@ -68,7 +69,7 @@ async function loadAndExport(rom, game, songs, kind = 'midi') {
   check(r.ok && r.result.songs.length > 0, `${game}: ${r.result?.songs.length} songs`);
   const files = [];
   for (const i of songs) {
-    const e = await call('exportSong', { index: i, kind, options: {} });
+    const e = await call('exportSong', { gameIndex, index: i, kind, options: {} });
     check(e.ok && e.result.files.length > 0, `  ${kind} song ${i}: ${e.result?.files.map((f) => `${f.name} (${f.data.length})`).join(', ')}`);
     files.push(...(e.result?.files || []));
   }
@@ -79,6 +80,60 @@ const ge = await loadAndExport('GoldenEye 007 (USA).z64', 'GoldenEye 007 (U)', [
 check(ge.every((f) => String.fromCharCode(...f.data.subarray(0, 4)) === 'MThd'), 'GoldenEye files are MIDI');
 const raw = await loadAndExport('Super Mario 64 (USA).z64', 'Super Mario 64 (U)', [3], 'raw');
 await loadAndExport('Banjo-Kazooie (USA) (Rev A).n64', 'Banjo-Kazooie (U) (V1.1)', [0]);
+
+// SFX: list the "(Binary FX)" entry next to the music, export from both.
+{
+  const music = games.findIndex((g) => g.name === 'Mario Golf (U)');
+  const sfx = findSfxEntry(music, games);
+  check(sfx >= 0 && games[sfx].name === 'Mario Golf (U) (Binary FX)', `SFX entry: ${games[sfx]?.name}`);
+  const bytes = new Uint8Array(fs.readFileSync(path.join(romDir, 'Mario Golf (USA).z64')));
+  const r = await call('loadRom', { bytes, gameIndex: music, options: {} });
+  const l = await call('listSongs', { gameIndex: sfx, options: {} });
+  check(r.ok && l.ok && l.result.songs.length > 0, `Mario Golf: ${r.result?.songs.length} music + ${l.result?.songs.length} SFX`);
+  const a = await call('exportSong', { gameIndex: music, index: 0, kind: 'midi', options: {} });
+  const b = await call('exportSong', { gameIndex: sfx, index: 0, kind: 'midi', options: {} });
+  check(a.ok && b.ok && a.result.files.length && b.result.files.length,
+    `switching entries: ${a.result?.files[0]?.name} / ${b.result?.files[0]?.name}`);
+}
+
+// Every format type in the database has a description; option rules match the original.
+{
+  const missing = [...new Set(games.map((g) => g.type))].filter((t) => !describeFormat(t).description);
+  check(missing.length === 0, `format descriptions for all ${new Set(games.map((g) => g.type)).size} types${missing.length ? `; missing: ${missing}` : ''}`);
+  const v = (t) => Object.entries(visibleOptions(t)).filter(([, on]) => on).map(([k]) => k).join(',');
+  check(v('BanjoKazooie') === 'extendTracks,pitchBend,debugText', `BanjoKazooie options: ${v('BanjoKazooie')}`);
+  check(v('Sng') === 'separateByInstrument,debugText', `Sng options: ${v('Sng')}`);
+  check(v('Konami') === 'separateByInstrument,writeOutLoops,extendTracks,debugText', `Konami options: ${v('Konami')}`);
+  check(v('GoldenEye') === 'extendTracks,debugText', `GoldenEye options: ${v('GoldenEye')}`);
+}
+
+// Length / instruments for every song of every test ROM.
+{
+  let total = 0, none = 0, slow = 0;
+  for (const line of fs.readFileSync(path.join(root, 'tools/testroms.txt'), 'utf8').split('\n')) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    const [file, game] = line.split('|');
+    const gameIndex = games.findIndex((g) => g.name === game);
+    const bytes = new Uint8Array(fs.readFileSync(path.join(romDir, file)));
+    const r = await call('loadRom', { bytes, gameIndex, options: {} });
+    const t0 = Date.now();
+    const stats = [];
+    for (let i = 0; i < r.result.songs.length; i++) {
+      const e = await call('songStats', { gameIndex, index: i });
+      if (!e.ok) { stats.push(`ERR ${e.error}`); none++; continue; }
+      if (!e.result) none++;
+      stats.push(e.result);
+    }
+    const ms = Date.now() - t0;
+    total += stats.length;
+    const ok = stats.filter((x) => x && typeof x === 'object');
+    const instr = ok.map((x) => x.instruments);
+    const secs = ok.map((x) => x.seconds);
+    console.log(`  ${game.padEnd(48)} ${String(stats.length).padStart(3)} songs ${String(ms).padStart(5)} ms  instr ${Math.min(...instr)}-${Math.max(...instr)}  length ${Math.round(Math.min(...secs))}-${Math.round(Math.max(...secs))}s  no-stats ${stats.length - ok.length}`);
+    if (ms > 5000) slow++;
+  }
+  check(slow === 0, `stats for ${total} songs (${none} without)`);
+}
 
 // Wrong game for the ROM must fail cleanly or report fatal, not hang.
 {

@@ -44,6 +44,7 @@ export function guessGame(header, games) {
   const regionTags = REGION_TAGS[header.region] || [];
   let best = -1, bestScore = -Infinity;
   games.forEach((g, i) => {
+    if (g.name.includes(' (Binary FX)')) return; // SFX entries are found from the music entry
     const core = compact(g.name.replace(/\([^)]*\)|\[[^\]]*\]/g, ''));
     if (!core) return;
     const common = longestCommonSubstring(title, core);
@@ -52,8 +53,15 @@ export function guessGame(header, games) {
     let score = coverage * 10 - (1 - common / core.length) * 2;
     if (regionTags.some((t) => g.name.includes(t))) score += 4;
     if (g.name.includes(`(V1.${header.version})`)) score += 1;
-    if (/lodgenet|binary fx|beta|proto|demo|debug|decompressed|kiosk|ects|\((gc|vc)\)/i.test(g.name)) score -= 3;
+    if (/lodgenet|beta|proto|demo|debug|decompressed|kiosk|ects|\((gc|vc)\)/i.test(g.name)) score -= 3;
     if (score > bestScore) { bestScore = score; best = i; }
   });
   return best;
+}
+
+// The ROM's sound-effect entry, if the ini has one: "<name> (Binary FX)".
+export function findSfxEntry(gameIndex, games) {
+  const g = games[gameIndex];
+  if (!g) return -1;
+  return games.findIndex((x) => x.name === `${g.name} (Binary FX)`);
 }

@@ -26,6 +26,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--bg);
@@ -38,17 +39,11 @@ h1 { font-size: 24px; margin: 0 0 4px; }
 h1 .sub { font-weight: 400; color: var(--dim); font-size: 16px; }
 .lede { margin: 0 0 20px; color: var(--dim); }
 h2 { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
-.step {
-  display: inline-grid; place-items: center;
-  width: 22px; height: 22px; border-radius: 50%;
-  background: var(--accent); color: var(--accent-text); font-size: 13px;
-}
 .count { color: var(--dim); font-weight: 400; }
 
 main { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
 .wide { grid-column: 1 / -1; }
-#options-panel { grid-column: 1 / -1; }
 @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
 
 .drop {
@@ -112,3 +107,22 @@ td.row-actions button { padding: 2px 9px; font-size: 13px; margin-left: 4px; }
 
 footer { color: var(--dim); font-size: 13px; padding-top: 20px; padding-bottom: 30px; }
 footer a { color: inherit; }
+
+.note-inline { color: var(--dim); font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
+.info dd.prose { font-family: inherit; font-size: 14px; }
+.info + .info { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+#rom-info dd:first-of-type { font-weight: 600; font-family: inherit; font-size: 15px; }
+.picker { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.picker select, .picker input[type=search] { background: var(--panel); }
+.picker-actions { margin-top: 8px; text-align: right; }
+.options select { font: inherit; padding: 2px 4px; width: auto; }
+th.num, td.num { text-align: right; }
+.tag {
+  display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
+  padding: 0 5px; border-radius: 4px; vertical-align: 1px;
+  background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn);
+}
+tr.sfx td { background: color-mix(in srgb, var(--warn) 4%, transparent); }
+
+.options-block { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.options-block h3 { font-size: 14px; margin: 0 0 10px; }

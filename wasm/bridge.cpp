@@ -80,7 +80,9 @@ bool isTrackerType() { return std::strcmp(exportExtension(), "mid") != 0; }
 
 CString sanitize(CString s) {
     s.Trim();
-    const char* bad[] = {"\n", "\r", "*", "?", "<", ">", "|", "/", "\\", ":", "\""};
+    s.Replace("/", "_");   // e.g. Tigger's "LEVEL1\\level1.bin"
+    s.Replace("\\", "_");
+    const char* bad[] = {"\n", "\r", "*", "?", "<", ">", "|", ":", "\""};
     for (const char* b : bad) s.Replace(b, "");
     return s;
 }
@@ -193,6 +195,8 @@ API void n64_set_options(int separateByInstrument, int writeOutLoops, int loopWr
 // ROM
 // ---------------------------------------------------------------------------
 
+API int n64_select_game(int gameIndex);
+
 // Reads the ROM, converts it to big-endian (.z64) byte order, and lists its
 // songs using the given game's configuration. Returns the number of songs,
 // or -1 if the ROM could not be read.
@@ -230,6 +234,16 @@ API int n64_load_rom(const char* romPath, int gameIndex) {
         }
     }
 
+    return n64_select_game(gameIndex);
+}
+
+// Lists the songs of the loaded ROM using another game entry's configuration
+// (e.g. the ROM's "(Binary FX)" entry), without reading the ROM again.
+// Returns the number of songs, or -1 if no ROM is loaded.
+API int n64_select_game(int gameIndex) {
+    AfxCompatClearMessages();
+    g_songs.clear();
+    if (!g_rom || gameIndex < 0 || gameIndex >= g_countGames) return -1;
     g_gameNumber = gameIndex;
     std::vector<CString> addMidiStrings;
     int numberMidiStrings = 0;

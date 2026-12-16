@@ -10,45 +10,53 @@
 <body>
   <header>
     <h1>N64 MIDI Tool <span class="sub">web port</span></h1>
-    <p class="lede">Export the music sequences of an N64 ROM as MIDI or raw data.
-      Everything runs in this browser tab; the ROM is never uploaded.</p>
+    <p class="lede">This tool lets you take an N64 ROM and extract its music sequence data.
+      This data can be exported as MIDI, or as the raw binary format used by the game. Most (but not all) ROMs are supported.
+      </p>
   </header>
 
   <main>
-    <section class="panel" id="rom-panel">
-      <h2><span class="step">1</span> ROM</h2>
+    <section class="panel wide" id="rom-panel">
+      <h2>ROM</h2>
       <label id="drop" class="drop" tabindex="0">
         <input type="file" id="rom-input" accept=".z64,.v64,.n64,.rom,.bin">
-        <span id="drop-text">Drop a ROM here or <u>choose a file</u> (.z64, .v64, .n64)</span>
+        <span id="drop-text">Drag ROM here or <u>upload manually</u> (.z64, .v64, .n64)</span>
       </label>
-      <dl id="rom-info" class="info" hidden></dl>
-    </section>
 
-    <section class="panel" id="game-panel">
-      <h2><span class="step">2</span> Game</h2>
-      <p class="hint">Choose the entry that matches your ROM's exact version. The wrong one can
-        produce garbage or no songs.</p>
-      <input type="search" id="game-filter" placeholder="Filter games…" autocomplete="off" disabled>
-      <select id="game-list" size="9" disabled></select>
-      <p id="game-note" class="note"></p>
-    </section>
+      <dl id="rom-info" class="info" hidden>
+        <dt>ROM detected</dt>
+        <dd><span id="detected-name"></span> <span id="detected-note" class="note-inline"></span>
+          <button id="change-game" class="link">Change…</button></dd>
+        <dt>Format</dt><dd id="format-desc" class="prose"></dd>
+      </dl>
 
-    <section class="panel" id="options-panel">
-      <h2>Options</h2>
+      <div id="picker" class="picker" hidden>
+        <input type="search" id="game-filter" placeholder="Filter games…" autocomplete="off">
+        <select id="game-list" size="9"></select>
+        <div class="picker-actions"><button id="picker-cancel" class="secondary">Cancel</button></div>
+      </div>
+
+      <dl id="rom-file" class="info" hidden></dl>
+
+      <div id="options-panel" class="options-block">
+      <h3>Options</h3>
       <div class="options">
-        <label><input type="checkbox" id="opt-separate"> Separate by instrument</label>
-        <label><input type="checkbox" id="opt-loops"> Write out loops
+        <label data-opt="separateByInstrument"><input type="checkbox" id="opt-separate"> Separate by instrument</label>
+        <label data-opt="writeOutLoops"><input type="checkbox" id="opt-loops"> Write out loops
           <input type="number" id="opt-loopcount" value="1" min="1" max="99" title="Loop count"> times</label>
-        <label><input type="checkbox" id="opt-extend"> <span id="opt-extend-label">Extend short tracks</span></label>
-        <label><input type="checkbox" id="opt-debug"> Debug text file</label>
-        <label>Pitch bend sensitivity
-          <input type="number" id="opt-pitchbend" value="4" min="1" max="24" title="4 = default"></label>
+        <label data-opt="extendTracks"><input type="checkbox" id="opt-extend"> <span id="opt-extend-label">Extend short tracks</span></label>
+        <label data-opt="pitchBend">Pitch bend range
+          <select id="opt-pitchbend" title="Pitch bend range in semitones"></select> semitones</label>
+        <label data-opt="debugText"><input type="checkbox" id="opt-debug"> Debug text file</label>
+        <label data-opt="sfx" hidden><input type="checkbox" id="opt-sfx"> Show SFX sequences</label>
+      </div>
+      <p id="options-note" class="note"></p>
       </div>
     </section>
 
     <section class="panel wide" id="songs-panel">
       <div class="songs-head">
-        <h2><span class="step">3</span> Songs <span id="song-count" class="count"></span></h2>
+        <h2>Songs <span id="song-count" class="count"></span></h2>
         <div class="actions">
           <button id="export-all-midi" disabled>Export all as MIDI (.zip)</button>
           <button id="export-all-raw" class="secondary" disabled>Export all raw (.zip)</button>
@@ -57,10 +65,15 @@
       <div id="progress" class="progress" hidden><div id="progress-bar"></div><span id="progress-text"></span></div>
       <div class="table-wrap">
         <table id="songs">
-          <thead><tr><th>#</th><th>Entry</th><th>Name</th><th></th></tr></thead>
+          <thead><tr>
+            <th>#</th><th>Entry</th><th>Name</th>
+            <th class="num" title="Length of the raw MIDI data in minutes/seconds">Raw Length</th>
+            <th class="num" title="Number of instruments used in MIDI file">Instruments</th>
+            <th></th>
+          </tr></thead>
           <tbody></tbody>
         </table>
-        <p id="songs-empty" class="empty">Load a ROM and choose its game to list songs.</p>
+        <p id="songs-empty" class="empty">Load a ROM to view tracks.</p>
       </div>
     </section>
 
@@ -74,8 +87,8 @@
   </main>
 
   <footer>
-    Based on <a href="https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool">N64MidiTool</a>
-    from N64-Tools (public domain), compiled to WebAssembly.
+    Almost all code derived from <a href="https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool">N64MidiTool</a>
+    from N64-Tools (public domain).
   </footer>
 </body>
 </html>

@@ -1,5 +1,7 @@
 import { makeZip } from './zip.js';
-import { readHeader, guessGame } from './rom.js';
+import { readHeader, guessGame, findSfxEntry } from './rom.js';
+import { describeFormat, visibleOptions } from './formats.js';
+import { formatDuration } from './midi.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -54,9 +56,12 @@ class Engine {
 // ---------------------------------------------------------------------------
 const state = {
   games: [],
-  gameIndex: -1,
-  rom: null, // { name, bytes: Uint8Array, header }
-  songs: [],
+  rom: null,       // { name, bytes, header }
+  gameIndex: -1,   // the ROM's music entry
+  guessed: false,  // gameIndex came from the header guess
+  sfxIndex: -1,    // the ROM's "(Binary FX)" entry, if any
+  songs: [],       // [{ source: 'music' | 'sfx', index, label, name, stats }]
+                   // stats: undefined = not read yet, null = not MIDI / failed, else { ticks, seconds, instruments }
   busy: false,
 };
 
@@ -77,16 +82,96 @@ function log(text, kind = 'info') {
 }
 $('clear-log').onclick = () => { $('log').textContent = ''; };
 
+const hex = (i) => i.toString(16).toUpperCase().padStart(2, '0');
+
 // ---------------------------------------------------------------------------
-// Game list
+// Options
+// ---------------------------------------------------------------------------
+for (let i = 1; i <= 24; i++) {
+  const o = document.createElement('option');
+  o.value = o.textContent = String(i);
+  if (i === 4) o.selected = true;
+  $('opt-pitchbend').append(o);
+}
+
+const currentType = () => state.games[state.gameIndex]?.type;
+
+// Shows only the options the original shows for this format.
+function renderOptions() {
+  const type = currentType();
+  const vis = type ? visibleOptions(type) : null;
+  for (const el of document.querySelectorAll('#options-panel [data-opt]')) {
+    const key = el.dataset.opt;
+    el.hidden = key === 'sfx' ? state.sfxIndex < 0 : vis ? !vis[key] : key !== 'debugText';
+  }
+  $('opt-extend-label').textContent = type === 'PaperMario' ? 'Combine sub-segments' : 'Extend short tracks';
+}
+
+// Option values for a format; options the original hides for it use defaults.
+function optionsFor(type) {
+  const vis = visibleOptions(type);
+  return {
+    separateByInstrument: vis.separateByInstrument && $('opt-separate').checked,
+    writeOutLoops: vis.writeOutLoops && $('opt-loops').checked,
+    loopCount: Math.max(1, Number($('opt-loopcount').value) || 1),
+    extendTracks: vis.extendTracks && $('opt-extend').checked,
+    debugText: $('opt-debug').checked,
+    pitchBend: vis.pitchBend ? Number($('opt-pitchbend').value) : 4,
+  };
+}
+
+$('opt-sfx').onchange = () => updateSfxRows();
+
+// ---------------------------------------------------------------------------
+// ROM info
+// ---------------------------------------------------------------------------
+function renderRomInfo() {
+  const rom = state.rom;
+  $('rom-info').hidden = $('rom-file').hidden = !rom;
+  if (!rom) return;
+
+  const g = state.games[state.gameIndex];
+  $('detected-name').textContent = g ? g.name : 'Not detected';
+  $('detected-note').textContent = g
+    ? (state.guessed ? '(guessed from ROM header)' : '(chosen manually)')
+    : '(choose the game below)';
+  $('change-game').textContent = g ? 'Change…' : 'Choose…';
+
+  if (g) {
+    const f = describeFormat(g.type);
+    $('format-desc').textContent = f.description
+      + (f.unsupported ? ` Not supported in the web build (${f.unsupported}).` : '');
+  } else {
+    $('format-desc').textContent = '—';
+  }
+
+  const h = rom.header;
+  const rows = [
+    ['File', rom.name],
+    ['Size', `${(rom.bytes.length / 1048576).toFixed(1)} MB`],
+    ['Header title', h.title || '—'],
+    ['Game code', `${h.gameCode || '—'}  (version ${h.version})`],
+    ['Byte order', h.order === 'unknown' ? 'unknown (not a standard N64 header)' : `.${h.order}`],
+  ];
+  const dl = $('rom-file');
+  dl.textContent = '';
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    dl.append(dt, dd);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Game picker (only to fix a wrong guess or when nothing was detected)
 // ---------------------------------------------------------------------------
 function renderGameList() {
-  const filter = $('game-filter').value.trim().toLowerCase();
-  const terms = filter.split(/\s+/).filter(Boolean);
+  const terms = $('game-filter').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = $('game-list');
   list.textContent = '';
   const frag = document.createDocumentFragment();
   state.games.forEach((g, i) => {
+    if (g.name.includes(' (Binary FX)')) return; // reached via "Show SFX sequences"
     const hay = `${g.name} ${g.type}`.toLowerCase();
     if (terms.length && !terms.every((t) => hay.includes(t)) && i !== state.gameIndex) return;
     const o = document.createElement('option');
@@ -100,17 +185,28 @@ function renderGameList() {
   list.querySelector('option:checked')?.scrollIntoView({ block: 'nearest' });
 }
 
-$('game-filter').oninput = renderGameList;
-$('game-list').onchange = () => selectGame(Number($('game-list').value), false);
+function openPicker(open = true) {
+  $('picker').hidden = !open;
+  if (open) {
+    if (!$('game-filter').value && state.rom?.header.title) $('game-filter').value = state.rom.header.title.split(/\s+/)[0];
+    renderGameList();
+    $('game-filter').focus();
+  }
+}
 
-function selectGame(i, guessed) {
+$('change-game').onclick = () => openPicker($('picker').hidden);
+$('picker-cancel').onclick = () => openPicker(false);
+$('game-filter').oninput = renderGameList;
+$('game-list').onchange = () => {
+  setGame(Number($('game-list').value), false);
+  openPicker(false);
+};
+
+function setGame(i, guessed) {
   state.gameIndex = i;
-  renderGameList();
-  const g = state.games[i];
-  $('game-note').textContent = g
-    ? `${guessed ? 'Guessed from the ROM header — check it. ' : ''}Format: ${g.type}`
-    : '';
-  $('opt-extend-label').textContent = g?.type === 'PaperMario' ? 'Combine sub-segments' : 'Extend short tracks';
+  state.guessed = guessed;
+  state.sfxIndex = findSfxEntry(i, state.games);
+  renderOptions();
   loadSongs();
 }
 
@@ -121,36 +217,29 @@ async function openRom(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const header = readHeader(bytes);
   state.rom = { name: file.name, bytes, header };
-  const info = $('rom-info');
-  info.hidden = false;
-  info.innerHTML = '';
-  const rows = [
-    ['File', file.name],
-    ['Size', `${(bytes.length / 1048576).toFixed(1)} MB`],
-    ['Header title', header.title || '—'],
-    ['Game code', `${header.gameCode || '—'}  (version ${header.version})`],
-    ['Byte order', header.order === 'unknown' ? 'unknown (not a standard N64 header)' : `.${header.order}`],
-  ];
-  for (const [k, v] of rows) {
-    const dt = document.createElement('dt'); dt.textContent = k;
-    const dd = document.createElement('dd'); dd.textContent = v;
-    info.append(dt, dd);
-  }
-  $('drop-text').innerHTML = `<b></b> — drop another or <u>choose a file</u>`;
+  $('drop-text').innerHTML = '<b></b> — drag another ROM, or <u>select file</u>';
   $('drop-text').querySelector('b').textContent = file.name;
+  $('game-filter').value = '';
 
+  if (!state.games.length) state.games = (await engine.ready).games;
   const guess = guessGame(header, state.games);
   if (guess >= 0) {
-    $('game-filter').value = '';
-    selectGame(guess, true);
+    openPicker(false);
+    setGame(guess, true);
   } else {
-    if (header.title) { $('game-filter').value = header.title.split(/\s+/)[0]; renderGameList(); }
-    $('game-note').textContent = 'Could not guess the game from the header; choose it from the list.';
-    loadSongs();
+    state.gameIndex = -1;
+    state.sfxIndex = -1;
+    state.songs = [];
+    renderOptions();
+    renderSongs();
+    renderRomInfo();
+    log('Could not detect the game from the ROM header; choose it from the list.', 'warn');
+    openPicker(true);
   }
 }
 
 $('rom-input').onchange = (e) => { const f = e.target.files[0]; if (f) openRom(f); };
+
 // Accept a dropped ROM anywhere on the page (otherwise the browser would
 // navigate away to open the file).
 const drop = $('drop');
@@ -163,35 +252,32 @@ document.addEventListener('drop', (e) => {
   if (f && !state.busy) openRom(f);
 });
 
-function options() {
-  return {
-    separateByInstrument: $('opt-separate').checked,
-    writeOutLoops: $('opt-loops').checked,
-    loopCount: Math.max(1, Number($('opt-loopcount').value) || 1),
-    extendTracks: $('opt-extend').checked,
-    debugText: $('opt-debug').checked,
-    pitchBend: Number($('opt-pitchbend').value) || 4,
-  };
-}
+const toRows = (songs, source) => songs.map((s, index) => ({ ...s, source, index }));
 
 let loadToken = 0;
 async function loadSongs({ quiet = false } = {}) {
   const token = ++loadToken;
   state.songs = [];
   renderSongs();
+  renderRomInfo();
   if (!state.rom || state.gameIndex < 0) return false;
   const game = state.games[state.gameIndex];
   $('songs-empty').textContent = 'Reading songs…';
   try {
     await engine.ready;
-    const res = await engine.call('loadRom', { bytes: state.rom.bytes.slice(), gameIndex: state.gameIndex, options: options() });
+    const res = await engine.call('loadRom', {
+      bytes: state.rom.bytes.slice(), gameIndex: state.gameIndex, options: optionsFor(game.type),
+    });
     if (token !== loadToken) return false;
-    state.songs = res.songs;
+    state.songs = toRows(res.songs, 'music');
     if (!quiet) {
       if (res.messages.trim()) log(res.messages, 'warn');
       log(`${game.name}: ${res.songs.length} songs`);
     }
+    if ($('opt-sfx').checked && state.sfxIndex >= 0) await addSfxRows(token, quiet);
     renderSongs();
+    renderRomInfo();
+    fillStats();
     return true;
   } catch (err) {
     if (token !== loadToken) return false;
@@ -201,9 +287,35 @@ async function loadSongs({ quiet = false } = {}) {
     } else {
       log(`Error reading songs: ${err.message}`, 'error');
     }
+    renderSongs();
+    $('songs-empty').hidden = false;
     $('songs-empty').textContent = 'No songs could be read with this game selected.';
     return false;
   }
+}
+
+async function addSfxRows(token, quiet) {
+  const sfx = state.games[state.sfxIndex];
+  const res = await engine.call('listSongs', { gameIndex: state.sfxIndex, options: optionsFor(sfx.type) });
+  if (token !== loadToken) return;
+  state.songs = state.songs.filter((s) => s.source !== 'sfx').concat(toRows(res.songs, 'sfx'));
+  if (!quiet) log(`${sfx.name}: ${res.songs.length} SFX sequences`);
+}
+
+async function updateSfxRows() {
+  if (state.busy || state.sfxIndex < 0 || !state.rom) return;
+  if (!$('opt-sfx').checked) {
+    state.songs = state.songs.filter((s) => s.source !== 'sfx');
+  } else {
+    try {
+      await addSfxRows(loadToken, false);
+    } catch (err) {
+      log(`Reading SFX sequences failed: ${err.message}`, 'error');
+      if (err.fatal) { await engine.restart(); await loadSongs({ quiet: true }); return; }
+    }
+  }
+  renderSongs();
+  fillStats();
 }
 
 // ---------------------------------------------------------------------------
@@ -213,40 +325,105 @@ function renderSongs() {
   const tbody = $('songs').querySelector('tbody');
   tbody.textContent = '';
   const n = state.songs.length;
-  $('song-count').textContent = n ? `${n}` : '';
+  const sfxCount = state.songs.filter((s) => s.source === 'sfx').length;
+  $('song-count').textContent = n ? (sfxCount ? `${n - sfxCount} + ${sfxCount} SFX` : `${n}`) : '';
   $('songs-empty').hidden = n > 0;
-  $('songs-empty').textContent = 'Load a ROM and choose its game to list songs.';
+  $('songs-empty').textContent = 'Load a ROM to list its songs.';
   $('export-all-midi').disabled = $('export-all-raw').disabled = !n || state.busy;
   const frag = document.createDocumentFragment();
-  state.songs.forEach((s, i) => {
+  for (const s of state.songs) {
     const tr = document.createElement('tr');
+    if (s.source === 'sfx') tr.className = 'sfx';
     // Labels look like "ADDR:SIZE[:EXTRA...]" optionally followed by " name".
     const sp = s.label.indexOf(' ');
     const entry = sp >= 0 ? s.label.slice(0, sp) : s.label;
     const name = s.name || (sp >= 0 ? s.label.slice(sp + 1) : '');
-    const cells = [i.toString(16).toUpperCase().padStart(2, '0'), entry, name];
-    cells.forEach((text, c) => {
-      const td = document.createElement('td');
-      td.textContent = text;
-      if (c === 1) td.className = 'mono';
-      if (c === 0) td.className = 'mono dim';
-      tr.append(td);
-    });
+
+    const tdIdx = document.createElement('td');
+    tdIdx.className = 'mono dim';
+    tdIdx.textContent = hex(s.index);
+    const tdEntry = document.createElement('td');
+    tdEntry.className = 'mono';
+    tdEntry.textContent = entry;
+    const tdName = document.createElement('td');
+    if (s.source === 'sfx') {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = 'SFX';
+      tdName.append(tag, ' ');
+    }
+    tdName.append(name);
+    const tdLength = document.createElement('td');
+    tdLength.className = 'mono num';
+    const tdInstr = document.createElement('td');
+    tdInstr.className = 'mono num';
+    s.cells = { length: tdLength, instruments: tdInstr };
+    renderStats(s);
+
     const td = document.createElement('td');
     td.className = 'row-actions';
     const midi = document.createElement('button');
     midi.textContent = 'MIDI';
-    midi.onclick = () => exportOne(i, 'midi');
+    midi.onclick = () => exportOne(s, 'midi');
     const raw = document.createElement('button');
     raw.textContent = 'Raw';
     raw.className = 'secondary';
-    raw.onclick = () => exportOne(i, 'raw');
+    raw.onclick = () => exportOne(s, 'raw');
     midi.disabled = raw.disabled = state.busy;
     td.append(midi, raw);
-    tr.append(td);
+
+    tr.append(tdIdx, tdEntry, tdName, tdLength, tdInstr, td);
     frag.append(tr);
-  });
+  }
   tbody.append(frag);
+}
+
+function renderStats(s) {
+  if (!s.cells) return;
+  const { length, instruments } = s.cells;
+  if (s.stats === undefined) {
+    length.textContent = instruments.textContent = '…';
+    length.title = instruments.title = 'Reading…';
+  } else if (s.stats === null) {
+    length.textContent = instruments.textContent = '—';
+    length.title = instruments.title = 'No MIDI output for this entry';
+  } else {
+    length.textContent = formatDuration(s.stats.seconds);
+    length.title = `${s.stats.ticks} ticks`;
+    instruments.textContent = String(s.stats.instruments);
+    instruments.title = '';
+  }
+}
+
+// Fills the Length / Instruments columns in the background, one song at a
+// time, after the table is shown. Starts over if the song list changes.
+let statsRun = 0;
+async function fillStats() {
+  const run = ++statsRun;
+  for (const s of state.songs) {
+    if (s.stats !== undefined) continue;
+    while (state.busy && run === statsRun) await new Promise((r) => setTimeout(r, 150)); // exports go first
+    if (run !== statsRun) return;
+    const gameIndex = s.source === 'sfx' ? state.sfxIndex : state.gameIndex;
+    try {
+      s.stats = await engine.call('songStats', { gameIndex, index: s.index });
+    } catch (err) {
+      s.stats = null;
+      if (run !== statsRun) return;
+      if (err.fatal) {
+        log(`${rowLabel(s)}: reading its length crashed the converter; restarting it.`, 'warn');
+        await engine.restart();
+        await reloadRomQuietly();
+      }
+    }
+    renderStats(s);
+  }
+}
+
+// After a crash: load the ROM into the new worker without touching the table.
+async function reloadRomQuietly() {
+  const game = state.games[state.gameIndex];
+  await engine.call('loadRom', { bytes: state.rom.bytes.slice(), gameIndex: state.gameIndex, options: optionsFor(game.type) });
 }
 
 // ---------------------------------------------------------------------------
@@ -264,34 +441,40 @@ function download(blob, name) {
 
 function safeName(s) { return s.replace(/[\\/:*?"<>|]/g, '').trim(); }
 
-// Exports one song; on a crash, restarts the engine and reloads the ROM.
-async function exportSong(i, kind) {
+const rowLabel = (s) => `${s.source === 'sfx' ? 'SFX ' : 'Song '}${hex(s.index)}`;
+
+// Exports one row; on a crash, restarts the engine and reloads the ROM.
+async function exportSong(s, kind, retried = false) {
+  const gameIndex = s.source === 'sfx' ? state.sfxIndex : state.gameIndex;
   try {
-    const res = await engine.call('exportSong', { index: i, kind, options: options() });
-    if (res.messages.trim()) log(res.messages.trim().split('\n').map((m) => `Song ${hex(i)}: ${m}`).join('\n'), 'warn');
+    const res = await engine.call('exportSong', {
+      gameIndex, index: s.index, kind, options: optionsFor(state.games[gameIndex].type),
+    });
+    if (res.messages.trim()) log(res.messages.trim().split('\n').map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'warn');
     return res.files;
   } catch (err) {
-    if (!err.fatal) { log(`Song ${hex(i)}: ${err.message}`, 'error'); return []; }
-    log(`Song ${hex(i)} crashed the converter (${err.message}); restarting it.`, 'error');
+    // The worker was restarted under this request (a background read crashed): try again once.
+    if (err.message === 'restarted' && !retried) {
+      await engine.ready;
+      await reloadRomQuietly();
+      return exportSong(s, kind, true);
+    }
+    if (!err.fatal) { log(`${rowLabel(s)}: ${err.message}`, 'error'); return []; }
+    log(`${rowLabel(s)} crashed the converter (${err.message}); restarting it.`, 'error');
     await engine.restart();
-    await loadSongs({ quiet: true });
+    await reloadRomQuietly();
     return [];
   }
 }
 
-const hex = (i) => i.toString(16).toUpperCase().padStart(2, '0');
-
-async function exportOne(i, kind) {
+async function exportOne(s, kind) {
   if (state.busy) return;
   setBusy(true);
   try {
-    const files = await exportSong(i, kind);
-    if (!files.length) { log(`Song ${hex(i)}: nothing was exported.`, 'warn'); return; }
+    const files = await exportSong(s, kind);
+    if (!files.length) { log(`${rowLabel(s)}: nothing was exported.`, 'warn'); return; }
     if (files.length === 1) download(new Blob([files[0].data]), files[0].name);
-    else {
-      const base = files[0].name.replace(/\.[^.]*$/, '');
-      download(makeZip(files), `${base}.zip`);
-    }
+    else download(makeZip(files), `${files[0].name.replace(/\.[^.]*$/, '')}.zip`);
   } finally {
     setBusy(false);
   }
@@ -301,22 +484,22 @@ async function exportAll(kind) {
   if (state.busy || !state.songs.length) return;
   setBusy(true);
   const game = state.games[state.gameIndex];
-  const total = state.songs.length;
+  const rows = state.songs.slice();
   const all = [];
   let empty = 0;
   $('progress').hidden = false;
   try {
-    for (let i = 0; i < total; i++) {
-      $('progress-bar').style.width = `${(i / total) * 100}%`;
-      $('progress-text').textContent = `Exporting song ${i + 1} of ${total}…`;
-      const files = await exportSong(i, kind);
+    for (let i = 0; i < rows.length; i++) {
+      $('progress-bar').style.width = `${(i / rows.length) * 100}%`;
+      $('progress-text').textContent = `Exporting ${i + 1} of ${rows.length}…`;
+      const files = await exportSong(rows[i], kind);
       if (!files.length) empty++;
-      all.push(...files);
+      for (const f of files) all.push(rows[i].source === 'sfx' ? { ...f, name: `SFX/${f.name}` } : f);
     }
     $('progress-bar').style.width = '100%';
     if (!all.length) { log('Nothing was exported.', 'warn'); return; }
     download(makeZip(all), `${safeName(game.name)}${kind === 'raw' ? ' (raw)' : ''}.zip`);
-    log(`Exported ${all.length} files from ${total} songs${empty ? ` (${empty} produced nothing)` : ''}.`);
+    log(`Exported ${all.length} files from ${rows.length} entries${empty ? ` (${empty} produced nothing)` : ''}.`);
   } finally {
     setTimeout(() => { $('progress').hidden = true; }, 800);
     setBusy(false);
@@ -329,19 +512,18 @@ $('export-all-raw').onclick = () => exportAll('raw');
 function setBusy(b) {
   state.busy = b;
   document.body.classList.toggle('busy', b);
-  for (const btn of document.querySelectorAll('#songs button, #export-all-midi, #export-all-raw')) btn.disabled = b;
-  $('game-list').disabled = $('game-filter').disabled = b;
+  for (const btn of document.querySelectorAll('#songs button, #export-all-midi, #export-all-raw, #change-game')) btn.disabled = b;
+  $('opt-sfx').disabled = b;
 }
 
 // ---------------------------------------------------------------------------
 // Startup
 // ---------------------------------------------------------------------------
+renderOptions();
 (async () => {
   try {
     const { games } = await engine.ready;
     state.games = games;
-    $('game-filter').disabled = $('game-list').disabled = false;
-    renderGameList();
     log(`Ready: ${games.length} games in the database.`);
   } catch (err) {
     log(`Could not start the converter: ${err.message}`, 'error');

@@ -16,7 +16,7 @@ everything runs locally and the ROM never leaves the machine.
 | `compat/` | Stand-ins for the MFC / Win32 pieces the library uses (`CString`, `MessageBox`, ...) |
 | `wasm/bridge.cpp` | C API over the library, doing what the Windows dialog did on load / export |
 | `tools/cli.mjs` | Node runner for testing the WebAssembly build without a browser |
-| `web/` | The web page: `app.js` (UI), `worker.js` (runs the wasm build), `rom.js` (header + game guess), `zip.js` |
+| `web/` | The web page: `app.js` (UI), `worker.js` (runs the wasm build), `rom.js` (header + game guess), `formats.js` (format descriptions, which options each format shows), `midi.js` (song length and instruments, read from the exported MIDI), `zip.js` |
 
 ## Build
 
@@ -111,5 +111,8 @@ calls them is stubbed (`#ifndef _WIN32`) and reports "not supported in the web b
 ### Dialog features not ported
 
 Import raw / MIDI into ROM, Write ROM, Scan directory for MIDIs, Rip ROMs,
-Generate MIDIs, Loop debug, Binary FX toggle and master track effect for Sng
-types, pitch bend sensitivity UI.
+Generate MIDIs, Loop debug, master track effect for Sng types.
+
+The original's "Show Effects Games" is the page's "Show SFX sequences": it
+adds the ROM's "(Binary FX)" entry to the song list instead of listing those
+entries as games.
