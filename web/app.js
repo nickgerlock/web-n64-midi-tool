@@ -263,7 +263,7 @@ async function loadSongs({ quiet = false } = {}) {
   renderRomInfo();
   if (!state.rom || state.gameIndex < 0) return false;
   const game = state.games[state.gameIndex];
-  $('songs-empty').textContent = 'Reading tracks…';
+  $('tracks-empty').textContent = 'Reading tracks…';
   try {
     await engine.ready;
     const res = await engine.call('loadRom', {
