@@ -7,6 +7,11 @@
 LIB_DIR    := vendor/N64MidiTool/N64MidiLibrary
 READER_DIR := vendor/N64MidiTool/N64MidiToolReader
 
+# vendor/N64MidiTool is a git submodule (github.com/nickgerlock/N64MidiTool-web-fork).
+ifeq ($(wildcard $(LIB_DIR)/MidiParse.cpp),)
+$(error vendor/N64MidiTool is empty: run `git submodule update --init`)
+endif
+
 # The same files the Visual Studio project builds (SnoDecoder.cpp and
 # SPRallyAudioDecompression.cpp are on disk but not in the project).
 LIB_SRCS := $(filter-out $(LIB_DIR)/stdafx.cpp $(LIB_DIR)/SnoDecoder.cpp $(LIB_DIR)/SPRallyAudioDecompression.cpp, \

@@ -1,0 +1,3 @@
+[submodule "vendor/N64MidiTool"]
+	path = vendor/N64MidiTool
+	url = https://github.com/nickgerlock/N64MidiTool-web-fork.git
