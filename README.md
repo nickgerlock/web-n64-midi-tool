@@ -1,5 +1,5 @@
 # Summary
-This project is a web-based port of the fantastic [N64MidiTool](https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool) module, which is part of the larger [N64-Tools](https://github.com/jombo23/N64-Tools/tree/master) library.
+This project is a web-based port of the fantastic [N64MidiTool](https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool) module, which is part of the larger [N64-Tools](https://github.com/jombo23/N64-Tools/tree/master) library. This app allows you to upload an N64 ROM and extract any music sequence data from it. This data can then be exported as either a MIDI file, or as the raw binary of the data as it exists within the game.
 
 # AI Usage Disclosure
 In creating this port, I relied on AI very heavily. However, I have taken pains to make sure everything you see as a user was created by me, a human (design, copy, etc.). I personally despise the quality of AI writing and AI art of any kind, so I consider this very important. None of this readme was written by AI.
