@@ -1,6 +1,8 @@
 // Minimal zip writer (stored, no compression). MIDI files are small, so
 // compression isn't worth a dependency.
 
+import type { ExportedFile } from './protocol.ts';
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -11,7 +13,7 @@ const CRC_TABLE = (() => {
   return t;
 })();
 
-function crc32(data) {
+function crc32(data: Uint8Array): number {
   let c = 0xffffffff;
   for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
@@ -23,14 +25,14 @@ function dosDateTime(d = new Date()) {
   return { time, date };
 }
 
-// files: [{ name: string, data: Uint8Array }] -> Blob
-export function makeZip(files) {
+export function makeZip(files: ExportedFile[]): Blob {
   const enc = new TextEncoder();
   const { time, date } = dosDateTime();
-  const parts = [];
-  const central = [];
+  const parts: BlobPart[] = [];
+  const central: BlobPart[] = [];
+  let centralSize = 0;
   let offset = 0;
-  const used = new Set();
+  const used = new Set<string>();
 
   for (const f of files) {
     let name = f.name;
@@ -68,11 +70,11 @@ export function makeZip(files) {
     cen.setUint16(28, nameBytes.length, true);
     cen.setUint32(42, offset, true);
     central.push(cen, nameBytes);
+    centralSize += 46 + nameBytes.length;
 
     offset += 30 + nameBytes.length + size;
   }
 
-  const centralSize = central.reduce((s, p) => s + p.byteLength, 0);
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
   end.setUint16(8, files.length, true);

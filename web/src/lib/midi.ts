@@ -1,19 +1,21 @@
 // Reads an exported MIDI file for the song table: its length, and how many
 // distinct instruments actually play notes.
 
-// Returns { ticks, seconds, instruments } or null if the data isn't a MIDI file.
-export function midiStats(bytes) {
+import type { SongStats } from './protocol.ts';
+
+// Returns null if the data isn't a MIDI file.
+export function midiStats(bytes: Uint8Array): SongStats | null {
   const d = bytes;
-  const u32 = (p) => ((d[p] << 24) | (d[p + 1] << 16) | (d[p + 2] << 8) | d[p + 3]) >>> 0;
-  const u16 = (p) => (d[p] << 8) | d[p + 1];
+  const u32 = (p: number) => ((d[p] << 24) | (d[p + 1] << 16) | (d[p + 2] << 8) | d[p + 3]) >>> 0;
+  const u16 = (p: number) => (d[p] << 8) | d[p + 1];
   if (d.length < 14 || String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'MThd') return null;
   const headerLen = u32(4);
   const trackCount = u16(10);
   const division = u16(12);
   if (division & 0x8000) return null; // SMPTE timing; not produced by the converters
 
-  const tempos = []; // [tick, microseconds per quarter note]
-  const used = new Set(); // "bank:program" of instruments that play notes
+  const tempos: [tick: number, usPerQuarter: number][] = [];
+  const used = new Set<string>(); // "bank:program" of instruments that play notes
   let endTick = 0;
   let p = 8 + headerLen;
 
@@ -26,8 +28,8 @@ export function midiStats(bytes) {
 
     let tick = 0;
     let status = 0;
-    const program = new Array(16).fill(0);
-    const bank = new Array(16).fill(0);
+    const program = new Array<number>(16).fill(0);
+    const bank = new Array<number>(16).fill(0);
     const vlq = () => {
       let v = 0;
       for (let k = 0; k < 4 && i < end; k++) {
@@ -41,7 +43,7 @@ export function midiStats(bytes) {
     while (i < end) {
       tick += vlq();
       if (i >= end) break;
-      let b = d[i];
+      const b = d[i];
       if (b === 0xff) {
         const type = d[i + 1];
         i += 2;
@@ -85,7 +87,7 @@ export function midiStats(bytes) {
 }
 
 // 81.4 -> "1m21s", 45 -> "45s"
-export function formatDuration(seconds) {
+export function formatDuration(seconds: number): string {
   const s = Math.round(seconds);
   if (s < 60) return `${s}s`;
   return `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`;

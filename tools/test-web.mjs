@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Tests the page's non-DOM code in Node: web/worker.js (with stand-ins for the
-// worker's `self` and `fetch`), web/rom.js (header + game guess) and web/zip.js.
+// Tests the page's non-DOM code in Node: the converter the worker runs
+// (web/src/lib/converter.ts), ROM detection (rom.ts), formats.ts and zip.ts.
+// Node runs the .ts files directly, by removing their types.
 //
-//   ROM_DIR=... node tools/test-web.mjs
+//   make && ROM_DIR=... node tools/test-web.mjs
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,34 +11,22 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const web = path.join(root, 'web');
+const lib = path.join(root, 'web/src/lib');
 const romDir = process.env.ROM_DIR;
 if (!romDir) { console.error('Set ROM_DIR'); process.exit(1); }
 
-// --- worker stand-in ---
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (url) => {
-  if (typeof url === 'string' && !/^[a-z]+:/.test(url)) {
-    const data = fs.readFileSync(path.join(web, url.split('?')[0]));
-    return new Response(data);
-  }
-  return realFetch(url);
-};
-const replies = new Map();
-globalThis.self = { postMessage: (msg) => { replies.get(msg.id)?.(msg); replies.delete(msg.id); } };
-await import(pathToFileURL(path.join(web, 'worker.js')).href);
-let nextId = 1;
-function call(cmd, args) {
-  const id = nextId++;
-  return new Promise((resolve) => {
-    replies.set(id, resolve);
-    self.onmessage({ data: { id, cmd, args } });
-  });
-}
+const load = (file) => import(pathToFileURL(path.join(lib, file)).href);
+const { createConverter } = await load('converter.ts');
+const { readHeader, guessGame, matchChecksum, findSfxEntry } = await load('rom.ts');
+const { describeFormat, visibleOptions } = await load('formats.ts');
+const { makeZip } = await load('zip.ts');
 
-const { readHeader, guessGame, matchChecksum, findSfxEntry } = await import(pathToFileURL(path.join(web, 'rom.js')).href);
-const { describeFormat, visibleOptions } = await import(pathToFileURL(path.join(web, 'formats.js')).href);
-const { makeZip } = await import(pathToFileURL(path.join(web, 'zip.js')).href);
+// --- the converter, as the worker sets it up ---
+const createN64Midi = (await import(pathToFileURL(path.join(root, 'build/n64midi.js')).href)).default;
+const ini = new Uint8Array(fs.readFileSync(path.join(root, 'vendor/N64MidiTool/Release/gameconfigmidi.ini')));
+const converter = createConverter(await createN64Midi(), ini);
+let nextId = 1;
+const call = (cmd, args = {}) => converter.handle({ id: nextId++, cmd, args });
 
 let failures = 0;
 const check = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) failures++; };

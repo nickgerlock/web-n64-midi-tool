@@ -1,8 +1,12 @@
 # Builds N64MidiLibrary + N64MidiToolReader + the bridge to WebAssembly.
 #
-#   make          -> build/n64midi.js + build/n64midi.wasm, copied into web/
+#   make          -> build/n64midi.js + build/n64midi.wasm, copied into web/src/wasm/
+#   make serve    -> the page at http://localhost:8064/, reloading as you edit web/
 #   make site     -> _site/, the static site as deployed to GitHub Pages
 #   make clean
+#
+# The page itself (web/) is a Svelte + TypeScript project built with Vite;
+# `make serve` and `make site` install its packages (npm ci) when needed.
 
 LIB_DIR    := vendor/N64MidiTool/N64MidiLibrary
 READER_DIR := vendor/N64MidiTool/N64MidiToolReader
@@ -45,33 +49,29 @@ LDFLAGS := -O2 -fwasm-exceptions \
 
 OUT := build/n64midi.js
 
-all: $(OUT) web/n64midi.js web/gameconfigmidi.ini
+WEB_WASM := web/src/wasm/n64midi.js
+NPM_DEPS := web/node_modules/.package-lock.json
 
-web/gameconfigmidi.ini: vendor/N64MidiTool/Release/gameconfigmidi.ini
-	cp $< $@
+all: $(OUT) $(WEB_WASM)
 
-# The page uses a module worker, which browsers won't load from file:// URLs.
-serve: all
-	@echo "Open http://localhost:8064/"
-	python3 tools/serve.py 8064 web
+# Vite's dev server: serves web/ and reloads the page when a file changes.
+serve: all $(NPM_DEPS)
+	cd web && npm run dev
 
-# The static site, as deployed to GitHub Pages: web/ copied to _site/, with each
-# "?v=dev" in the page's file references replaced by a hash of the files, so
-# browsers never combine files from different deploys.
-site: all
-	rm -rf _site
-	mkdir -p _site
-	cp $(addprefix web/,index.html style.css app.js worker.js rom.js formats.js midi.js zip.js \
-	  n64midi.js n64midi.wasm gameconfigmidi.ini) _site/
-	@v=$$(cat _site/* | shasum -a 256 | cut -c1-12); \
-	  perl -pi -e "s/\\?v=dev/?v=$$v/g" _site/*.html _site/*.js; \
-	  echo "_site/ built, version $$v"
+# The static site, as deployed to GitHub Pages. Type-checks first. Vite puts a
+# hash of each file's contents in its name, so browsers never combine files
+# from different deploys.
+site: all $(NPM_DEPS)
+	cd web && npm run check && npm run build
+
+$(NPM_DEPS): web/package.json web/package-lock.json
+	cd web && npm ci
 
 $(OUT): $(OBJS)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@
 
-web/n64midi.js: $(OUT)
-	cp build/n64midi.js build/n64midi.wasm web/
+$(WEB_WASM): $(OUT)
+	cp build/n64midi.js build/n64midi.wasm web/src/wasm/
 
 $(OBJ_DIR)/%.o: %.cpp compat/afxcompat.h | $(CASE_HDRS)
 	@mkdir -p $(dir $@)
@@ -86,7 +86,7 @@ $(CASE_HDRS):
 	printf '#pragma once\n#include <%s>\n' $(real) > $@
 
 clean:
-	rm -rf build _site
+	rm -rf build _site web/src/wasm/n64midi.js web/src/wasm/n64midi.wasm
 
 .PHONY: all clean serve site
 

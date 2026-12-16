@@ -6,7 +6,7 @@
 build/
 out/
 roms/
-web/n64midi.js
-web/n64midi.wasm
-web/gameconfigmidi.ini
+node_modules/
+web/src/wasm/n64midi.js
+web/src/wasm/n64midi.wasm
 _site/

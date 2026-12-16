@@ -4,94 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>N64 MIDI Tool (web)</title>
-  <link rel="stylesheet" href="style.css?v=dev">
-  <script type="module" src="app.js?v=dev"></script>
+  <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
-  <header>
-    <h1>N64 MIDI Tool <span class="sub">web version</span></h1>
-    <p class="lede">This tool lets you take an N64 ROM and extract its music sequence data.
-      This data can be exported as MIDI, or as the raw binary format used by the game. Most (but not all) ROMs are supported.
-      </p>
-
-    <p class="lede">
-      Drag a ROM file below to get started.
-    </p>
-  </header>
-
-  <main>
-    <section class="panel wide" id="rom-panel">
-      <h2>ROM</h2>
-      <label id="drop" class="drop" tabindex="0">
-        <input type="file" id="rom-input" accept=".z64,.v64,.n64,.rom,.bin">
-        <span id="drop-text">Drag ROM here or <u>upload manually</u> (.z64, .v64, .n64)</span>
-      </label>
-
-      <dl id="rom-info" class="info" hidden>
-        <dt>ROM detected</dt>
-        <dd><span id="detected-name"></span> <span id="detected-note" class="note-inline"></span>
-          <button id="change-game" class="link">Change…</button></dd>
-        <dt>Format</dt><dd id="format-desc" class="prose"></dd>
-      </dl>
-
-      <div id="picker" class="picker" hidden>
-        <input type="search" id="game-filter" placeholder="Filter games…" autocomplete="off">
-        <select id="game-list" size="9"></select>
-        <div class="picker-actions"><button id="picker-cancel" class="secondary">Cancel</button></div>
-      </div>
-
-      <dl id="rom-file" class="info" hidden></dl>
-
-      <div id="options-panel" class="options-block">
-      <h3>Options</h3>
-      <div class="options">
-        <label data-opt="separateByInstrument"><input type="checkbox" id="opt-separate"> Separate by instrument</label>
-        <label data-opt="writeOutLoops"><input type="checkbox" id="opt-loops"> Write out loops
-          <input type="number" id="opt-loopcount" value="1" min="1" max="99" title="Loop count"> times</label>
-        <label data-opt="extendTracks"><input type="checkbox" id="opt-extend"> <span id="opt-extend-label">Extend short tracks</span></label>
-        <label data-opt="pitchBend">Pitch bend range
-          <select id="opt-pitchbend" title="Pitch bend range in semitones"></select> semitones</label>
-        <label data-opt="debugText"><input type="checkbox" id="opt-debug">Include debug text file</label>
-        <label data-opt="sfx" hidden><input type="checkbox" id="opt-sfx">Show SFX sequences</label>
-      </div>
-      </div>
-    </section>
-
-    <section class="panel wide" id="tracks-panel">
-      <div class="tracks-head">
-        <h2>Tracks <span id="track-count" class="count"></span></h2>
-        <div class="actions">
-          <button id="export-all-midi" disabled>Export all as MIDI (.zip)</button>
-          <button id="export-all-raw" class="secondary" disabled>Export all raw (.zip)</button>
-        </div>
-      </div>
-      <div id="progress" class="progress" hidden><div id="progress-bar"></div><span id="progress-text"></span></div>
-      <div class="table-wrap">
-        <table id="tracks">
-          <thead><tr>
-            <th>#</th><th>Entry</th>
-            <th class="num" title="Length of the raw MIDI data in minutes/seconds">Raw Length</th>
-            <th class="num" title="Number of instruments used in MIDI file">Instruments</th>
-            <th></th>
-          </tr></thead>
-          <tbody></tbody>
-        </table>
-        <p id="tracks-empty" class="empty">Load a ROM to view tracks.</p>
-      </div>
-    </section>
-
-    <section class="panel wide" id="log-panel">
-      <div class="tracks-head">
-        <h2>Messages</h2>
-        <button id="clear-log" class="link">Clear</button>
-      </div>
-      <ol id="log"></ol>
-    </section>
-  </main>
-
-  <footer>
-    Almost all code derived from <a href="https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool">N64MidiTool</a>
-    from the N64-Tools library. We stand on the shoulders of giants.
-  </footer>
+  <div id="app"></div>
 </body>
 </html>
