@@ -9,7 +9,7 @@
 </head>
 <body>
   <header>
-    <h1>N64 MIDI Tool <span class="sub">web port</span></h1>
+    <h1>N64 MIDI Tool <span class="sub">web version</span></h1>
     <p class="lede">This tool lets you take an N64 ROM and extract its music sequence data.
       This data can be exported as MIDI, or as the raw binary format used by the game. Most (but not all) ROMs are supported.
       </p>
@@ -47,8 +47,8 @@
         <label data-opt="extendTracks"><input type="checkbox" id="opt-extend"> <span id="opt-extend-label">Extend short tracks</span></label>
         <label data-opt="pitchBend">Pitch bend range
           <select id="opt-pitchbend" title="Pitch bend range in semitones"></select> semitones</label>
-        <label data-opt="debugText"><input type="checkbox" id="opt-debug"> Debug text file</label>
-        <label data-opt="sfx" hidden><input type="checkbox" id="opt-sfx"> Show SFX sequences</label>
+        <label data-opt="debugText"><input type="checkbox" id="opt-debug">Include debug text file</label>
+        <label data-opt="sfx" hidden><input type="checkbox" id="opt-sfx">Show SFX sequences</label>
       </div>
       </div>
     </section>
@@ -65,7 +65,7 @@
       <div class="table-wrap">
         <table id="tracks">
           <thead><tr>
-            <th>#</th><th>Entry</th><th>Name</th>
+            <th>#</th><th>Entry</th>
             <th class="num" title="Length of the raw MIDI data in minutes/seconds">Raw Length</th>
             <th class="num" title="Number of instruments used in MIDI file">Instruments</th>
             <th></th>
@@ -87,7 +87,7 @@
 
   <footer>
     Almost all code derived from <a href="https://github.com/jombo23/N64-Tools/tree/master/N64MidiTool">N64MidiTool</a>
-    from N64-Tools (public domain).
+    from the N64-Tools library. We stand on the shoulders of giants.
   </footer>
 </body>
 </html>

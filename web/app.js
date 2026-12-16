@@ -60,7 +60,7 @@ const state = {
   gameIndex: -1,   // the ROM's music entry
   matched: null,   // how gameIndex was chosen: 'known' | 'guessed' | 'manual'
   sfxIndex: -1,    // the ROM's "(Binary FX)" entry, if any
-  songs: [],       // [{ source: 'music' | 'sfx', index, label, name, stats }]
+  songs: [],       // [{ source: 'music' | 'sfx', index, label, stats }]
                    // stats: undefined = not read yet, null = not MIDI / failed, else { ticks, seconds, instruments }
   busy: false,
 };
@@ -83,6 +83,8 @@ function log(text, kind = 'info') {
 $('clear-log').onclick = () => { $('log').textContent = ''; };
 
 const hex = (i) => i.toString(16).toUpperCase().padStart(2, '0');
+// 26 -> "26 (0x1A)": decimal, then the hex form used in exported file names.
+const songNumber = (i) => `${i} (0x${hex(i)})`;
 
 // ---------------------------------------------------------------------------
 // Options
@@ -335,25 +337,22 @@ function renderSongs() {
   for (const s of state.songs) {
     const tr = document.createElement('tr');
     if (s.source === 'sfx') tr.className = 'sfx';
-    // Labels look like "ADDR:SIZE[:EXTRA...]" optionally followed by " name".
+    // Labels look like "ADDR:SIZE[:EXTRA...]", followed by the ini's song name if it has one.
     const sp = s.label.indexOf(' ');
     const entry = sp >= 0 ? s.label.slice(0, sp) : s.label;
-    const name = s.name || (sp >= 0 ? s.label.slice(sp + 1) : '');
 
     const tdIdx = document.createElement('td');
-    tdIdx.className = 'mono dim';
-    tdIdx.textContent = hex(s.index);
+    tdIdx.className = 'mono';
+    tdIdx.textContent = songNumber(s.index);
     const tdEntry = document.createElement('td');
-    tdEntry.className = 'mono';
-    tdEntry.textContent = entry;
-    const tdName = document.createElement('td');
+    tdEntry.className = 'mono dim';
     if (s.source === 'sfx') {
       const tag = document.createElement('span');
       tag.className = 'tag';
       tag.textContent = 'SFX';
-      tdName.append(tag, ' ');
+      tdEntry.append(tag, ' ');
     }
-    tdName.append(name);
+    tdEntry.append(entry);
     const tdLength = document.createElement('td');
     tdLength.className = 'mono num';
     const tdInstr = document.createElement('td');
@@ -373,7 +372,7 @@ function renderSongs() {
     midi.disabled = raw.disabled = state.busy;
     td.append(midi, raw);
 
-    tr.append(tdIdx, tdEntry, tdName, tdLength, tdInstr, td);
+    tr.append(tdIdx, tdEntry, tdLength, tdInstr, td);
     frag.append(tr);
   }
   tbody.append(frag);
@@ -442,7 +441,7 @@ function download(blob, name) {
 
 function safeName(s) { return s.replace(/[\\/:*?"<>|]/g, '').trim(); }
 
-const rowLabel = (s) => `${s.source === 'sfx' ? 'SFX ' : 'Song '}${hex(s.index)}`;
+const rowLabel = (s) => `${s.source === 'sfx' ? 'SFX ' : 'Song '}${songNumber(s.index)}`;
 
 // Exports one row; on a crash, restarts the engine and reloads the ROM.
 async function exportSong(s, kind, retried = false) {

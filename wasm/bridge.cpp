@@ -87,10 +87,11 @@ CString sanitize(CString s) {
     return s;
 }
 
-CString baseName(int index, unsigned long address) {
+// "<game> - Track 003": the song's position in the list, in decimal.
+CString baseName(int index) {
     const MidiGameConfig* g = currentGame();
     CString name;
-    name.Format("%s %08X %08X", sanitize(g->gameName), (unsigned)index, (unsigned)address);
+    name.Format("%s - Track %03d", sanitize(g->gameName), index);
     return name;
 }
 
@@ -304,9 +305,7 @@ API int n64_export_midi(int i, const char* outDir) {
         return 0;
     }
 
-    CString name = baseName(i, address);
-    CString songName = n64_song_name(i);
-    if (!isTrackerType() && songName.GetLength() > 0) name += " " + sanitize(songName);
+    CString name = baseName(i);
     CString outputName = CString(outDir) + "/" + name + "." + exportExtension();
     try {
         runExportToMidi(i, outputName);
@@ -332,7 +331,7 @@ API int n64_export_raw(int i, const char* outDir) {
 
     unsigned long address, size, extra, extra2;
     parseSong(g_songs[(size_t)i], address, size, extra, extra2);
-    CString base = CString(outDir) + "/" + baseName(i, address);
+    CString base = CString(outDir) + "/" + baseName(i);
 
     try {
         unsigned long seqStart = 0, seqLength = 0;

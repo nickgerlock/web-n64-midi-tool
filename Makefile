@@ -39,7 +39,7 @@ web/gameconfigmidi.ini: vendor/N64MidiTool/Release/gameconfigmidi.ini
 # The page uses a module worker, which browsers won't load from file:// URLs.
 serve: all
 	@echo "Open http://localhost:8064/"
-	python3 -m http.server 8064 --bind 127.0.0.1 --directory web
+	python3 tools/serve.py 8064 web
 
 $(OUT): $(OBJS)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@

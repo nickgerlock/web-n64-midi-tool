@@ -23,7 +23,6 @@ const handlers = {
       loadRom: M.cwrap('n64_load_rom', 'number', ['string', 'number']),
       selectGame: M.cwrap('n64_select_game', 'number', ['number']),
       songLabel: M.cwrap('n64_song_label', 'string', ['number']),
-      songName: M.cwrap('n64_song_name', 'string', ['number']),
       instrumentCount: M.cwrap('n64_instrument_count', 'number', []),
       exportMidi: M.cwrap('n64_export_midi', 'number', ['number', 'string']),
       exportRaw: M.cwrap('n64_export_raw', 'number', ['number', 'string']),
@@ -109,7 +108,7 @@ function listing(n) {
   const messages = api.messages();
   const songs = [];
   for (let i = 0; i < n; i++) {
-    songs.push({ label: api.songLabel(i), name: api.songName(i) });
+    songs.push({ label: api.songLabel(i) });
   }
   return { songs, messages };
 }
