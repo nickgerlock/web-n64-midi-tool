@@ -5,6 +5,7 @@
 
 import createN64Midi from './n64midi.js';
 import { midiStats } from './midi.js';
+import { readChecksums } from './rom.js';
 
 let M = null;
 let api = null;
@@ -30,7 +31,11 @@ const handlers = {
     };
     const count = api.init('/gameconfigmidi.ini');
     const games = [];
-    for (let i = 0; i < count; i++) games.push({ name: api.gameName(i), type: api.gameType(i) });
+    const checksums = readChecksums(new TextDecoder('latin1').decode(ini));
+    for (let i = 0; i < count; i++) {
+      const name = api.gameName(i);
+      games.push({ name, type: api.gameType(i), checksum: checksums.get(name) || null });
+    }
     return { games };
   },
 

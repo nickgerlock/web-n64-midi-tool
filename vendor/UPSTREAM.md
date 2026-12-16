@@ -24,3 +24,9 @@ Data changes:
   (10 entries, one per Majora's Mask version). Song entries are parsed by counting colons,
   and for these games the entry includes the name, so the colon made the tool misread
   the entry and crash.
+- `Release/gameconfigmidi.ini`: added `{Checksum1:…}` and `{Checksum2:…}` lines (the ROM
+  header's CRCs, at 0x10 and 0x14) to the entries of the 29 ROMs in `tools/testroms.txt`,
+  so the web page can identify those ROMs exactly. The original reads these lines for
+  every entry, but only uses them for `Konami` types, which none of these are, so they
+  change nothing in the original tool. The game and song lists of all test ROMs are
+  identical before and after.

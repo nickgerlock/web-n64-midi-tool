@@ -1,5 +1,5 @@
 import { makeZip } from './zip.js';
-import { readHeader, guessGame, findSfxEntry } from './rom.js';
+import { readHeader, guessGame, matchChecksum, findSfxEntry } from './rom.js';
 import { describeFormat, visibleOptions } from './formats.js';
 import { formatDuration } from './midi.js';
 
@@ -58,7 +58,7 @@ const state = {
   games: [],
   rom: null,       // { name, bytes, header }
   gameIndex: -1,   // the ROM's music entry
-  guessed: false,  // gameIndex came from the header guess
+  matched: null,   // how gameIndex was chosen: 'known' | 'guessed' | 'manual'
   sfxIndex: -1,    // the ROM's "(Binary FX)" entry, if any
   songs: [],       // [{ source: 'music' | 'sfx', index, label, name, stats }]
                    // stats: undefined = not read yet, null = not MIDI / failed, else { ticks, seconds, instruments }
@@ -133,7 +133,7 @@ function renderRomInfo() {
   const g = state.games[state.gameIndex];
   $('detected-name').textContent = g ? g.name : 'Not detected';
   $('detected-note').textContent = g
-    ? (state.guessed ? '(guessed from ROM header)' : '(chosen manually)')
+    ? { known: '(matched by ROM checksum)', guessed: '(guessed from ROM header)', manual: '(chosen manually)' }[state.matched]
     : '(choose the game below)';
   $('change-game').textContent = g ? 'Change…' : 'Choose…';
 
@@ -198,13 +198,13 @@ $('change-game').onclick = () => openPicker($('picker').hidden);
 $('picker-cancel').onclick = () => openPicker(false);
 $('game-filter').oninput = renderGameList;
 $('game-list').onchange = () => {
-  setGame(Number($('game-list').value), false);
+  setGame(Number($('game-list').value), 'manual');
   openPicker(false);
 };
 
-function setGame(i, guessed) {
+function setGame(i, matched) {
   state.gameIndex = i;
-  state.guessed = guessed;
+  state.matched = matched;
   state.sfxIndex = findSfxEntry(i, state.games);
   renderOptions();
   loadSongs();
@@ -222,10 +222,11 @@ async function openRom(file) {
   $('game-filter').value = '';
 
   if (!state.games.length) state.games = (await engine.ready).games;
-  const guess = guessGame(header, state.games);
+  const known = matchChecksum(header, state.games);
+  const guess = known >= 0 ? known : guessGame(header, state.games);
   if (guess >= 0) {
     openPicker(false);
-    setGame(guess, true);
+    setGame(guess, known >= 0 ? 'known' : 'guessed');
   } else {
     state.gameIndex = -1;
     state.sfxIndex = -1;

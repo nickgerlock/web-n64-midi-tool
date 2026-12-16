@@ -35,7 +35,7 @@ function call(cmd, args) {
   });
 }
 
-const { readHeader, guessGame, findSfxEntry } = await import(pathToFileURL(path.join(web, 'rom.js')).href);
+const { readHeader, guessGame, matchChecksum, findSfxEntry } = await import(pathToFileURL(path.join(web, 'rom.js')).href);
 const { describeFormat, visibleOptions } = await import(pathToFileURL(path.join(web, 'formats.js')).href);
 const { makeZip } = await import(pathToFileURL(path.join(web, 'zip.js')).href);
 
@@ -49,17 +49,20 @@ const games = init.result.games;
 // --- game guess for every test ROM ---
 const list = fs.readFileSync(path.join(root, 'tools/testroms.txt'), 'utf8')
   .split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('|'));
-let guessedRight = 0;
+let guessedRight = 0, knownRight = 0;
 for (const [rom, expected] of list) {
   const bytes = new Uint8Array(fs.readFileSync(path.join(romDir, rom)).subarray(0, 0x40));
   const h = readHeader(bytes);
-  const g = guessGame(h, games);
+  const k = matchChecksum(h, games);
+  if (k >= 0 && games[k].name === expected) knownRight++;
+  const g = guessGame(h, games); // the fuzzy fallback, tested on its own
   const got = g >= 0 ? games[g].name : '(none)';
   const right = got === expected;
   if (right) guessedRight++;
   console.log(`  ${right ? '=' : 'x'} ${h.order} "${h.title}" ${h.region}v${h.version} -> ${got}${right ? '' : `   (want ${expected})`}`);
 }
-console.log(`guess: ${guessedRight}/${list.length} exact`);
+console.log(`fuzzy guess (fallback): ${guessedRight}/${list.length} exact`);
+check(knownRight === list.length, `checksum match: ${knownRight}/${list.length} test ROMs matched exactly`);
 
 // --- load + export through the worker ---
 async function loadAndExport(rom, game, songs, kind = 'midi') {

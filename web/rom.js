@@ -11,7 +11,9 @@ export function readHeader(bytes) {
   const gameCode = String.fromCharCode(...h.slice(0x3b, 0x3f)).replace(/\0/g, '');
   const region = String.fromCharCode(h[0x3e]);
   const version = h[0x3f];
-  return { order, title, gameCode, region, version };
+  const hex32 = (o) => [...h.slice(o, o + 4)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const crc1 = hex32(0x10), crc2 = hex32(0x14); // identify the exact ROM release
+  return { order, title, gameCode, region, version, crc1, crc2 };
 }
 
 const REGION_TAGS = { E: ['(U)', '(USA)'], N: ['(U)', '(USA)'], P: ['(E)', '(Europe)'], D: ['(G)', '(E)'], F: ['(F)', '(E)'], J: ['(J)', '(Japan)'], A: ['(A)'], U: ['(A)'] };
@@ -36,6 +38,44 @@ function longestCommonSubstring(a, b) {
     prev = cur;
   }
   return best;
+}
+
+// Checksum1 / Checksum2 lines of each ini entry ("{Checksum1:A4BF9306}"):
+// the ROM header's two CRCs. Returns a Map from entry name to "CRC1:CRC2".
+// Names are read as the original reader reads them: up to the first "]".
+export function readChecksums(iniText) {
+  const out = new Map();
+  let name = null, c1 = null, c2 = null;
+  const flush = () => { if (name && c1 && c2 && !out.has(name)) out.set(name, `${c1}:${c2}`); };
+  for (const line of iniText.split(/\r?\n/)) {
+    if (line.startsWith('[')) {
+      flush();
+      const end = line.indexOf(']');
+      name = (end > 0 ? line.slice(1, end) : line.slice(1)).trim();
+      c1 = c2 = null;
+      continue;
+    }
+    const m = /^\{Checksum([12]):([0-9A-Fa-f]{8})\}/.exec(line);
+    if (m && m[1] === '1') c1 = m[2].toUpperCase();
+    else if (m) c2 = m[2].toUpperCase();
+  }
+  flush();
+  return out;
+}
+
+// The ini entry whose checksums match the ROM header, or -1. A "(Binary FX)"
+// entry leads to its music entry when there is one.
+export function matchChecksum(header, games) {
+  const key = `${header.crc1}:${header.crc2}`;
+  const hits = [];
+  games.forEach((g, i) => { if (g.checksum === key) hits.push(i); });
+  const music = hits.find((i) => !games[i].name.includes(' (Binary FX)'));
+  if (music !== undefined) return music;
+  for (const i of hits) {
+    const base = games.findIndex((g) => g.name === games[i].name.replace(' (Binary FX)', ''));
+    if (base >= 0) return base;
+  }
+  return hits.length ? hits[0] : -1;
 }
 
 export function guessGame(header, games) {

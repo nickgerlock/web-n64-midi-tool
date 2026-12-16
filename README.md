@@ -16,7 +16,7 @@ everything runs locally and the ROM never leaves the machine.
 | `compat/` | Stand-ins for the MFC / Win32 pieces the library uses (`CString`, `MessageBox`, ...) |
 | `wasm/bridge.cpp` | C API over the library, doing what the Windows dialog did on load / export |
 | `tools/cli.mjs` | Node runner for testing the WebAssembly build without a browser |
-| `web/` | The web page: `app.js` (UI), `worker.js` (runs the wasm build), `rom.js` (header + game guess), `formats.js` (format descriptions, which options each format shows), `midi.js` (song length and instruments, read from the exported MIDI), `zip.js` |
+| `web/` | The web page: `app.js` (UI), `worker.js` (runs the wasm build), `rom.js` (header, checksum match and game guess), `formats.js` (format descriptions, which options each format shows), `midi.js` (song length and instruments, read from the exported MIDI), `zip.js` |
 
 ## Build
 
@@ -32,8 +32,12 @@ make            # -> build/n64midi.{js,wasm}, copied into web/
 make serve      # then open http://localhost:8064/
 ```
 
-Drop a ROM on the page. The game is guessed from the ROM header (29 of the 30
-test ROMs guess right); check it, and pick another entry if needed. Songs can be
+Drop a ROM on the page. The game is found by the two CRCs in the ROM header,
+which identify the exact release, when its ini entry lists them as
+`{Checksum1:…}` / `{Checksum2:…}` (89 entries do, including all 30 test ROMs).
+Otherwise it is guessed from the header title (29 of the 30 test ROMs would
+guess right); check it, and pick another entry if needed. To fix a ROM that is
+guessed wrong, add its CRCs to its entry. Songs can be
 exported one at a time or all at once as a zip. If the converter crashes (usually
 the wrong game for the ROM), it is restarted and the ROM reloaded automatically.
 

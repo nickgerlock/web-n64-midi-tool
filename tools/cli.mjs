@@ -52,7 +52,6 @@ const api = {
   songName: M.cwrap('n64_song_name', 'string', ['number']),
   exportMidi: M.cwrap('n64_export_midi', 'number', ['number', 'string']),
   exportRaw: M.cwrap('n64_export_raw', 'number', ['number', 'string']),
-  songInstruments: M.cwrap('n64_song_instruments', 'number', ['number']),
   messages: M.cwrap('n64_messages', 'string', []),
 };
 
@@ -91,7 +90,7 @@ if (cmd === 'games') {
 } else if (cmd === 'list') {
   const [rom, game] = rest;
   const n = loadRom(rom, game);
-  for (let i = 0; i < n; i++) { const label = api.songLabel(i), name = api.songName(i), instr = api.songInstruments(i); console.log(`  ${String(i).padStart(3)}  [${String(instr).padStart(3)} instr]  ${label}${name && !label.includes(name) ? '  ' + name : ''}`); }
+  for (let i = 0; i < n; i++) { const label = api.songLabel(i), name = api.songName(i); console.log(`  ${String(i).padStart(3)}  ${label}${name && !label.includes(name) ? '  ' + name : ''}`); }
 } else if (cmd === 'export') {
   const [rom, game, outDir] = rest;
   if (!outDir) { console.error('export needs <rom> "<game>" <outDir>'); process.exit(1); }
