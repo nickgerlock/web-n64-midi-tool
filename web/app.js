@@ -263,7 +263,7 @@ async function loadSongs({ quiet = false } = {}) {
   renderRomInfo();
   if (!state.rom || state.gameIndex < 0) return false;
   const game = state.games[state.gameIndex];
-  $('songs-empty').textContent = 'Reading songs…';
+  $('songs-empty').textContent = 'Reading tracks…';
   try {
     await engine.ready;
     const res = await engine.call('loadRom', {
@@ -273,7 +273,7 @@ async function loadSongs({ quiet = false } = {}) {
     state.songs = toRows(res.songs, 'music');
     if (!quiet) {
       if (res.messages.trim()) log(res.messages, 'warn');
-      log(`${game.name}: ${res.songs.length} songs`);
+      log(`${game.name}: ${res.songs.length} tracks`);
     }
     if ($('opt-sfx').checked && state.sfxIndex >= 0) await addSfxRows(token, quiet);
     renderSongs();
@@ -283,14 +283,14 @@ async function loadSongs({ quiet = false } = {}) {
   } catch (err) {
     if (token !== loadToken) return false;
     if (err.fatal) {
-      log(`Reading songs for "${game.name}" crashed the converter. Is this the right game for this ROM?`, 'error');
+      log(`Reading tracks for "${game.name}" crashed the converter. Is this the right game for this ROM?`, 'error');
       await engine.restart();
     } else {
-      log(`Error reading songs: ${err.message}`, 'error');
+      log(`Error reading tracks: ${err.message}`, 'error');
     }
     renderSongs();
-    $('songs-empty').hidden = false;
-    $('songs-empty').textContent = 'No songs could be read with this game selected.';
+    $('tracks-empty').hidden = false;
+    $('tracks-empty').textContent = 'Unable to read tracks from current ROM.';
     return false;
   }
 }
@@ -323,13 +323,13 @@ async function updateSfxRows() {
 // Songs table
 // ---------------------------------------------------------------------------
 function renderSongs() {
-  const tbody = $('songs').querySelector('tbody');
+  const tbody = $('tracks').querySelector('tbody');
   tbody.textContent = '';
   const n = state.songs.length;
   const sfxCount = state.songs.filter((s) => s.source === 'sfx').length;
-  $('song-count').textContent = n ? (sfxCount ? `${n - sfxCount} + ${sfxCount} SFX` : `${n}`) : '';
-  $('songs-empty').hidden = n > 0;
-  $('songs-empty').textContent = 'Load a ROM to list its songs.';
+  $('track-count').textContent = n ? (sfxCount ? `${n - sfxCount} + ${sfxCount} SFX` : `${n}`) : '';
+  $('tracks-empty').hidden = n > 0;
+  $('tracks-empty').textContent = 'Load a ROM to list its songs.';
   $('export-all-midi').disabled = $('export-all-raw').disabled = !n || state.busy;
   const frag = document.createDocumentFragment();
   for (const s of state.songs) {

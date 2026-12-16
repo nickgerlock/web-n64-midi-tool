@@ -54,9 +54,9 @@
       </div>
     </section>
 
-    <section class="panel wide" id="songs-panel">
-      <div class="songs-head">
-        <h2>Songs <span id="song-count" class="count"></span></h2>
+    <section class="panel wide" id="tracks-panel">
+      <div class="tracks-head">
+        <h2>Tracks <span id="track-count" class="count"></span></h2>
         <div class="actions">
           <button id="export-all-midi" disabled>Export all as MIDI (.zip)</button>
           <button id="export-all-raw" class="secondary" disabled>Export all raw (.zip)</button>
@@ -64,7 +64,7 @@
       </div>
       <div id="progress" class="progress" hidden><div id="progress-bar"></div><span id="progress-text"></span></div>
       <div class="table-wrap">
-        <table id="songs">
+        <table id="tracks">
           <thead><tr>
             <th>#</th><th>Entry</th><th>Name</th>
             <th class="num" title="Length of the raw MIDI data in minutes/seconds">Raw Length</th>
@@ -73,12 +73,12 @@
           </tr></thead>
           <tbody></tbody>
         </table>
-        <p id="songs-empty" class="empty">Load a ROM to view tracks.</p>
+        <p id="tracks-empty" class="empty">Load a ROM to view tracks.</p>
       </div>
     </section>
 
     <section class="panel wide" id="log-panel">
-      <div class="songs-head">
+      <div class="tracks-head">
         <h2>Messages</h2>
         <button id="clear-log" class="link">Clear</button>
       </div>

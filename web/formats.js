@@ -1,10 +1,24 @@
-// Format types (the ini's `:type=` values) and what the library does with
-// each, taken from CMidiParse::ExportToMidi (vendor/.../MidiParse.cpp).
-// Each type uses one converter; many types share a converter and differ only
-// in how the data is stored or compressed in the ROM.
-
+// A dictionary with the following mapping:
+// - each key is a converter (a function in the N64MIDITool library which converts certain formats)
+// - each value is a short, human-readable name representing the format that converter handles
 const CONVERTERS = {
-  GEMidiToMidi: 'MIDI-based sequences in which repeated passages are stored as back-references, with a 16-track header (the layout of the N64 SDK\'s sequence format). Used by Rare and many other developers.',
+  GEMidiToMidi: 'Compressed MIDI',
+  BTMidiToMidi: "Compressed-MIDI (Banjo Tooie's variant)",
+  EADMusicToMidi: "Nintendo EAD sequence format (Mario, Zelda, Star Fox).",
+  SngToMidi: 'SNG format',
+  Factor5ToMidi: "Factor 5's MusyX format.",
+  KonamiToMidi: "Konami",
+  PaperMarioToMidi: "Paper Mario's format",
+  SSEQToMidi: 'SSEQ',
+  MKProtoSSEQToMidi: 'SSEQ (early prototype variant).',
+  MIDxMidiToMidi: 'MIDx sequence format.',
+  DuckDodgersMidiToMidi: "Duck Dodgers' sequence format.",
+  ZTRKToMidi: 'ZTRK sequence format.',
+};
+
+// Currently unused: maps each converter to a long description which was written by AI and fucking sucks.
+const CONVERTERS_LONG = {
+  GEMidiToMidi: 'Compressed MIDI-based sequences following the N64 SDK\'s sequence format. Used by Rare and many other developers.',
   BTMidiToMidi: "Banjo-Tooie's variant of the compressed-MIDI format, with a variable number of tracks.",
   EADMusicToMidi: "Nintendo EAD's own sequence format (Mario, Zelda, Star Fox).",
   SngToMidi: 'Sng sequence format, shared by many third-party games. The variants differ in how the data is stored or compressed.',
@@ -18,7 +32,7 @@ const CONVERTERS = {
   ZTRKToMidi: 'ZTRK sequence format.',
 };
 
-// Types the library doesn't convert: it extracts a file stored in the ROM.
+// A dictionary listing format types which N64MIDITool does not need to convert.
 const EXTRACTED = {
   Midi: 'Standard MIDI file stored in the ROM; extracted as-is.',
   MidiLZSSWilliams: 'Standard MIDI file, LZSS-compressed in the ROM; extracted.',
@@ -31,7 +45,8 @@ const EXTRACTED = {
   MultipartZLibXMFastTracker2: 'FastTracker 2 module, zlib-compressed in parts; extracted (.xm).',
 };
 
-// Types whose export needs a program the web build can't run.
+// A dictionary listing types which are yet unsupported by this web tool.
+// TODO: I think this may be innaccurate, as I don't think seq64 is actually used for anything by N64MIDITool anymore.
 const UNSUPPORTED = {
   Seq64Mario: 'needs seq64.exe',
   Seq64Zelda: 'needs seq64.exe',

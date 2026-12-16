@@ -1,5 +1,5 @@
 :root {
-  --bg: #f6f5f2;
+tracks--bg: #f6f5f2;
   --panel: #ffffff;
   --text: #1d1d1f;
   --dim: #6b6b70;
@@ -71,8 +71,8 @@ input[type=number] { width: 4.5em; padding: 2px 6px; }
 .options { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .options label { display: flex; align-items: center; gap: 6px; }
 
-.songs-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-.songs-head h2 { margin: 0; }
+.tracks-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.tracks-head h2 { margin: 0; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 button {
