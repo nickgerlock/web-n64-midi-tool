@@ -2,8 +2,8 @@
   --bg: #c5cbdc;
   --panel: #afb8d1;
   --text: #1d1d1f;
-  --dim: #57575c;
-  --line: #e2e0da;
+  --dim: #444448;
+  --line: #75797e;
   --accent: #2f5bd3;
   --accent-text: #ffffff;
   --warn: #704902;
@@ -38,7 +38,7 @@ header, main, footer { max-width: 800px; margin: 0 auto; padding: 0 20px; }
 /* header { padding-top: 28px; } */
 /* h1 { font-size: 24px; margin: 0 0 4px; } */
 h1 .sub {
-  /* font-weight: 400; */
+  font-weight: 400;
   color: var(--dim);
   font-size: 16px;
 }
