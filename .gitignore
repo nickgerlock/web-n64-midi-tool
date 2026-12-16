@@ -9,3 +9,4 @@ roms/
 web/n64midi.js
 web/n64midi.wasm
 web/gameconfigmidi.ini
+_site/

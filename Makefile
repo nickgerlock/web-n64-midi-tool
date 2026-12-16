@@ -1,6 +1,7 @@
 # Builds N64MidiLibrary + N64MidiToolReader + the bridge to WebAssembly.
 #
 #   make          -> build/n64midi.js + build/n64midi.wasm, copied into web/
+#   make site     -> _site/, the static site as deployed to GitHub Pages
 #   make clean
 
 LIB_DIR    := vendor/N64MidiTool/N64MidiLibrary
@@ -15,8 +16,16 @@ SRCS := $(LIB_SRCS) $(READER_DIR)/N64MidiToolReader.cpp compat/afxcompat.cpp was
 OBJ_DIR := build/obj
 OBJS    := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SRCS))
 
+# Some #includes differ in case from the file names ("StdAfx.h" for stdafx.h),
+# which Windows and macOS accept but Linux (the GitHub Actions build) doesn't.
+# For those, build/case/ holds headers that include the real file. It comes
+# last in the search path, so where case doesn't matter the real file is found
+# first. (The library's and the reader's stdafx.h are identical.)
+CASE_DIR  := build/case
+CASE_HDRS := $(CASE_DIR)/StdAfx.h $(CASE_DIR)/gecompression.h $(CASE_DIR)/YAZ0.h $(CASE_DIR)/YAY0.h
+
 CXX      := em++
-CXXFLAGS := -std=c++17 -O2 -fwasm-exceptions -Icompat -I$(LIB_DIR) -w
+CXXFLAGS := -std=c++17 -O2 -fwasm-exceptions -Icompat -I$(LIB_DIR) -I$(CASE_DIR) -w
 
 # Memory: the parser allocates ~180 MB of track-event slots at startup and
 # ROMs are up to 64 MB, so memory must grow. The stack is raised from the
@@ -41,20 +50,40 @@ serve: all
 	@echo "Open http://localhost:8064/"
 	python3 tools/serve.py 8064 web
 
+# The static site, as deployed to GitHub Pages: web/ copied to _site/, with each
+# "?v=dev" in the page's file references replaced by a hash of the files, so
+# browsers never combine files from different deploys.
+site: all
+	rm -rf _site
+	mkdir -p _site
+	cp $(addprefix web/,index.html style.css app.js worker.js rom.js formats.js midi.js zip.js \
+	  n64midi.js n64midi.wasm gameconfigmidi.ini) _site/
+	@v=$$(cat _site/* | shasum -a 256 | cut -c1-12); \
+	  perl -pi -e "s/\\?v=dev/?v=$$v/g" _site/*.html _site/*.js; \
+	  echo "_site/ built, version $$v"
+
 $(OUT): $(OBJS)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@
 
 web/n64midi.js: $(OUT)
 	cp build/n64midi.js build/n64midi.wasm web/
 
-$(OBJ_DIR)/%.o: %.cpp compat/afxcompat.h
+$(OBJ_DIR)/%.o: %.cpp compat/afxcompat.h | $(CASE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-clean:
-	rm -rf build
+$(CASE_DIR)/StdAfx.h:         real := stdafx.h
+$(CASE_DIR)/gecompression.h:  real := GECompression.h
+$(CASE_DIR)/YAZ0.h:           real := yaz0.h
+$(CASE_DIR)/YAY0.h:           real := yay0.h
+$(CASE_HDRS):
+	@mkdir -p $(CASE_DIR)
+	printf '#pragma once\n#include <%s>\n' $(real) > $@
 
-.PHONY: all clean serve
+clean:
+	rm -rf build _site
+
+.PHONY: all clean serve site
 
 # Debug build with symbols and assertions, for crash stack traces:
 #   make debug && N64MIDI_DEBUG=1 node tools/cli.mjs ...
@@ -66,7 +95,7 @@ debug: $(DBG_DIR)/n64midi.js
 $(DBG_DIR)/n64midi.js: $(DBG_OBJS)
 	$(CXX) $(DBG_OBJS) $(subst -O2,-O0 -g -sASSERTIONS=2 -sSAFE_HEAP=1,$(LDFLAGS)) -o $@
 
-$(DBG_DIR)/obj/%.o: %.cpp compat/afxcompat.h
+$(DBG_DIR)/obj/%.o: %.cpp compat/afxcompat.h | $(CASE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(subst -O2,-O0 -g,$(CXXFLAGS)) -c $< -o $@
 

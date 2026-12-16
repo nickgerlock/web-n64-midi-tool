@@ -3,17 +3,21 @@
 // "fatal" means the module trapped (e.g. a bad read from a wrong game choice);
 // the page should then throw this worker away and start a new one.
 
-import createN64Midi from './n64midi.js';
-import { midiStats } from './midi.js';
-import { readChecksums } from './rom.js';
+import createN64Midi from './n64midi.js?v=dev';
+import { midiStats } from './midi.js?v=dev';
+import { readChecksums } from './rom.js?v=dev';
 
 let M = null;
 let api = null;
 
 const handlers = {
   async init() {
-    M = await createN64Midi();
-    const ini = new Uint8Array(await (await fetch('gameconfigmidi.ini')).arrayBuffer());
+    // In the browser, load the .wasm with the same version tag. (Under Node, in
+    // tools/test-web.mjs, `dir` is a file path, where a query would not work.)
+    M = await createN64Midi({
+      locateFile: (file, dir) => dir + file + (self.location ? '?v=dev' : ''),
+    });
+    const ini = new Uint8Array(await (await fetch('gameconfigmidi.ini?v=dev')).arrayBuffer());
     M.FS.writeFile('/gameconfigmidi.ini', ini);
     api = {
       init: M.cwrap('n64_init', 'number', ['string']),

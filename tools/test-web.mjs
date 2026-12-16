@@ -18,7 +18,7 @@ if (!romDir) { console.error('Set ROM_DIR'); process.exit(1); }
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url) => {
   if (typeof url === 'string' && !/^[a-z]+:/.test(url)) {
-    const data = fs.readFileSync(path.join(web, url));
+    const data = fs.readFileSync(path.join(web, url.split('?')[0]));
     return new Response(data);
   }
   return realFetch(url);

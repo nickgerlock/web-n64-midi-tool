@@ -1,7 +1,9 @@
-import { makeZip } from './zip.js';
-import { readHeader, guessGame, matchChecksum, findSfxEntry } from './rom.js';
-import { describeFormat, visibleOptions } from './formats.js';
-import { formatDuration } from './midi.js';
+// Local files are referenced with "?v=dev"; `make site` replaces "dev" with a hash of
+// the build, so a new deploy never mixes with files the browser cached from an old one.
+import { makeZip } from './zip.js?v=dev';
+import { readHeader, guessGame, matchChecksum, findSfxEntry } from './rom.js?v=dev';
+import { describeFormat, visibleOptions } from './formats.js?v=dev';
+import { formatDuration } from './midi.js?v=dev';
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,7 +19,7 @@ class Engine {
   }
 
   start() {
-    this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    this.worker = new Worker(new URL('./worker.js?v=dev', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => {
       const { id, ok, result, error, fatal } = e.data;
       const p = this.pending.get(id);
