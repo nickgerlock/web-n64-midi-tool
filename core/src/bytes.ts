@@ -1,12 +1,12 @@
 /**
- * Reads numbers from a block of bytes, at a position that you give.
+ * Reads numbers from a block of bytes, at a position that you give. /slop
  *
- * All values that have more than one byte are big-endian. This is the byte
- * order of the N64. When the ROM loader loads a ROM, it changes the ROM to
- * this order.
+ * All values that have more than one byte are big-endian. This is the byte /slop
+ * order of the N64. When the ROM loader loads a ROM, it changes the ROM to /slop
+ * this order. /slop
  *
- * Each read makes sure that the bytes are in the data. If a read goes past the
- * end of the data, the reader throws a RangeError. The error message gives the
+ * Each read makes sure that the bytes are in the data. If a read goes past the /slop
+ * end of the data, the reader throws a RangeError. The error message gives the /slop
  * position of the read. /slop
  */
 export class ByteReader {
@@ -60,9 +60,9 @@ export class ByteReader {
   }
 
   /**
-   * Gives the `length` bytes that start at `at`.
+   * Gives the `length` bytes that start at `at`. /slop
    *
-   * The result uses the same memory as the data. It is not a copy. If you
+   * The result uses the same memory as the data. It is not a copy. If you /slop
    * change the result, you also change the data. /slop
    */
   slice(at: number, length: number): Uint8Array {
@@ -86,13 +86,13 @@ export class ByteReader {
 }
 
 /**
- * Reads bytes one after another, and keeps its own position.
+ * Reads bytes one after another, and keeps its own position. /slop
  *
- * Each read starts at the current position. After the read, the position
- * moves to the byte after the value. Use a Cursor for data that you read in
- * sequence, for example the commands of a track.
+ * Each read starts at the current position. After the read, the position /slop
+ * moves to the byte after the value. Use a Cursor for data that you read in /slop
+ * sequence, for example the commands of a track. /slop
  *
- * A Cursor uses a ByteReader for its reads. Thus, each read makes sure that
+ * A Cursor uses a ByteReader for its reads. Thus, each read makes sure that /slop
  * the bytes are in the data. If a read fails, the position does not change. /slop
  */
 export class Cursor {
@@ -151,7 +151,7 @@ export class Cursor {
   }
 
   /**
-   * Gives the next `length` bytes, then moves forward `length` bytes.
+   * Gives the next `length` bytes, then moves forward `length` bytes. /slop
    * The result uses the same memory as the data. It is not a copy. /slop
    */
   slice(length: number): Uint8Array {
@@ -164,7 +164,7 @@ export class Cursor {
   }
 
   /**
-   * Moves to the position `to`. The position can be the end of the data, but
+   * Moves to the position `to`. The position can be the end of the data, but /slop
    * not past it. If `to` is not in this range, throws a RangeError. /slop
    */
   seek(to: number): void {
@@ -182,7 +182,7 @@ export class Cursor {
 }
 
 /**
- * Gives a number as a hexadecimal string, for example 0x1D50490.
+ * Gives a number as a hexadecimal string, for example 0x1D50490. /slop
  * ROM offsets usually use this format. /slop
  */
 export function hex(value: number): string {

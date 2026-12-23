@@ -1,10 +1,10 @@
 import { ByteReader, hex } from './bytes.ts';
 
 /**
- * The byte order of a ROM file.
+ * The byte order of a ROM file. /slop
  *
- * - `z64`: big-endian. This is the order of the N64 itself.
- * - `v64`: each pair of bytes is in the opposite order.
+ * - `z64`: big-endian. This is the order of the N64 itself. /slop
+ * - `v64`: each pair of bytes is in the opposite order. /slop
  * - `n64`: each group of 4 bytes is in the opposite order. /slop
  */
 export type RomByteOrder = 'z64' | 'v64' | 'n64';
@@ -40,10 +40,10 @@ export interface Rom {
 const HEADER_SIZE = 0x40;
 
 /**
- * Loads a ROM from the bytes of a ROM file.
+ * Loads a ROM from the bytes of a ROM file. /slop
  *
- * The loader finds the byte order of the file, and changes the bytes to
- * big-endian order if necessary. The loader does not change `file`. If the
+ * The loader finds the byte order of the file, and changes the bytes to /slop
+ * big-endian order if necessary. The loader does not change `file`. If the /slop
  * file is in a different order, the loader makes a copy. /slop
  */
 export function loadRom(file: Uint8Array): Rom {
@@ -57,7 +57,7 @@ export function loadRom(file: Uint8Array): Rom {
 }
 
 /**
- * Finds the byte order from the first byte of the big-endian ROM, which is
+ * Finds the byte order from the first byte of the big-endian ROM, which is /slop
  * always 0x80. The position of this byte in the file shows the order. /slop
  */
 function findByteOrder(file: Uint8Array): RomByteOrder {
@@ -87,10 +87,10 @@ function toBigEndian(file: Uint8Array, order: RomByteOrder): Uint8Array {
 }
 
 /**
- * Reads the header of a big-endian ROM.
+ * Reads the header of a big-endian ROM. /slop
  *
- * The title uses JIS X 0201 characters. This is ASCII plus half-width
- * Japanese katakana, and Shift_JIS includes it. Thus, the reader decodes the
+ * The title uses JIS X 0201 characters. This is ASCII plus half-width /slop
+ * Japanese katakana, and Shift_JIS includes it. Thus, the reader decodes the /slop
  * title as Shift_JIS. /slop
  */
 function readHeader(reader: ByteReader): RomHeader {

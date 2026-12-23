@@ -6,8 +6,8 @@
     "module": "nodenext",
     "noEmit": true,
     "strict": true,
-    // Node removes the types and runs these files directly. Thus, use only
-    // TypeScript syntax that Node can remove (for example, do not use enums or
+    // Node removes the types and runs these files directly. Thus, use only /slop
+    // TypeScript syntax that Node can remove (for example, do not use enums or /slop
     // namespaces). Imports must use the name of the .ts file. /slop
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
