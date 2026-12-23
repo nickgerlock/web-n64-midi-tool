@@ -1,5 +1,6 @@
 import { ByteWriter } from './bytes.ts';
-import type { ControlName, NoteEvent, Sequence, SequenceEvent, Track } from './song.ts';
+import { sequenceEnd, type ControlName, type NoteEvent, type Sequence, type SequenceEvent, type Track } from './song.ts';
+import { WarningList } from './warnings.ts';
 
 export interface MidiOutput {
   /** The bytes of a Standard MIDI File (type 1). /slop */
@@ -66,7 +67,7 @@ export function writeMidi(sequence: Sequence): MidiOutput {
   const context: WriteContext = {
     toMidiTick: (tick) => Math.round(tick / divisor),
     rampStep: Math.max(1, Math.round(ticksPerBeat / RAMP_STEPS_PER_BEAT)),
-    endTick: findEndTick(sequence),
+    endTick: sequenceEnd(sequence),
     warnings,
   };
 
@@ -103,19 +104,6 @@ function assignChannels(tracks: Track[], warnings: WarningList): number[] {
     );
   }
   return channels;
-}
-
-/** The tick where the last event of the sequence stops. /slop */
-function findEndTick(sequence: Sequence): number {
-  let end = sequence.loop?.end ?? 0;
-  for (const change of sequence.tempo) end = Math.max(end, change.tick + (change.rampLength ?? 0));
-  for (const track of sequence.tracks) {
-    for (const event of track.events) {
-      const length = event.type === 'note' ? event.length : 'rampLength' in event ? (event.rampLength ?? 0) : 0;
-      end = Math.max(end, event.tick + length);
-    }
-  }
-  return end;
 }
 
 /** The events of the first MIDI track: tempo changes and loop markers. /slop */
@@ -393,18 +381,5 @@ class EventList {
 
   sorted(): MidiEvent[] {
     return [...this.#events].sort((a, b) => a.tick - b.tick || a.priority - b.priority || a.order - b.order);
-  }
-}
-
-/** A list of warnings. If a warning is the same as an earlier warning, the list does not add it again. /slop */
-class WarningList {
-  readonly #messages = new Set<string>();
-
-  add(message: string): void {
-    this.#messages.add(message);
-  }
-
-  list(): string[] {
-    return [...this.#messages];
   }
 }

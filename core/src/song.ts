@@ -120,3 +120,19 @@ export interface FormatSpecificEvent {
   /** The bytes of the command after the command number. /slop */
   data: Uint8Array;
 }
+
+/**
+ * The tick where a sequence ends: its loop end, or the tick where its last event stops, if that is later. /slop
+ * The last event of a note stops at the end of the note. A ramp stops at the end of the ramp. /slop
+ */
+export function sequenceEnd(sequence: Sequence): number {
+  let end = sequence.loop?.end ?? 0;
+  for (const change of sequence.tempo) end = Math.max(end, change.tick + (change.rampLength ?? 0));
+  for (const track of sequence.tracks) {
+    for (const event of track.events) {
+      const length = event.type === 'note' ? event.length : 'rampLength' in event ? (event.rampLength ?? 0) : 0;
+      end = Math.max(end, event.tick + length);
+    }
+  }
+  return end;
+}
