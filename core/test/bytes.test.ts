@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ByteReader, Cursor, hex } from '../src/bytes.ts';
+import { ByteReader, ByteWriter, Cursor, hex } from '../src/bytes.ts';
 
 const reader = new ByteReader(new Uint8Array([0x12, 0x34, 0x56, 0x78, 0xff, 0xfe, 0x80, 0x00]));
 
@@ -106,4 +106,24 @@ test('a failed cursor read does not move the position', () => {
   assert.throws(() => cursor.u16(), RangeError);
   assert.equal(cursor.offset, 7);
   assert.equal(cursor.u8(), 0x00);
+});
+
+test('writer adds values big-endian', () => {
+  const writer = new ByteWriter();
+  writer.u8(0x12);
+  writer.u16(0x3456);
+  writer.u32(0x789abcde);
+  writer.bytes([1, 2]);
+  writer.ascii('Hi');
+  assert.equal(writer.length, 11);
+  assert.deepEqual([...writer.toUint8Array()], [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 1, 2, 0x48, 0x69]);
+});
+
+test('writer refuses values that do not fit', () => {
+  const writer = new ByteWriter();
+  assert.throws(() => writer.u8(256), /Cannot write 256: the value must be an integer from 0 to 0xFF/);
+  assert.throws(() => writer.u16(-1), RangeError);
+  assert.throws(() => writer.u32(1.5), RangeError);
+  assert.throws(() => writer.ascii('é'), /Cannot write "é": it is not an ASCII character/);
+  assert.equal(writer.length, 0);
 });

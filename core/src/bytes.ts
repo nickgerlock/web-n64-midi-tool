@@ -182,6 +182,57 @@ export class Cursor {
 }
 
 /**
+ * Collects bytes into a block that grows as you add to it. /slop
+ * All values that have more than one byte are written big-endian. /slop
+ * If a value is not an integer in the range of its size, the writer throws a RangeError. /slop
+ */
+export class ByteWriter {
+  #bytes: number[] = [];
+
+  get length(): number {
+    return this.#bytes.length;
+  }
+
+  u8(value: number): void {
+    this.#check(value, 0xff);
+    this.#bytes.push(value);
+  }
+
+  u16(value: number): void {
+    this.#check(value, 0xffff);
+    this.#bytes.push(value >>> 8, value & 0xff);
+  }
+
+  u32(value: number): void {
+    this.#check(value, 0xffffffff);
+    this.#bytes.push(value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
+  }
+
+  /** Adds each byte of `bytes`. /slop */
+  bytes(bytes: ArrayLike<number>): void {
+    for (let i = 0; i < bytes.length; i++) this.u8(bytes[i]!);
+  }
+
+  /** Adds the characters of `text` as ASCII bytes. If a character is not ASCII, throws a RangeError. /slop */
+  ascii(text: string): void {
+    for (const character of text) {
+      if (character.charCodeAt(0) > 0x7f) throw new RangeError(`Cannot write "${character}": it is not an ASCII character`);
+    }
+    for (let i = 0; i < text.length; i++) this.u8(text.charCodeAt(i));
+  }
+
+  toUint8Array(): Uint8Array {
+    return Uint8Array.from(this.#bytes);
+  }
+
+  #check(value: number, max: number): void {
+    if (!Number.isInteger(value) || value < 0 || value > max) {
+      throw new RangeError(`Cannot write ${value}: the value must be an integer from 0 to ${hex(max)}`);
+    }
+  }
+}
+
+/**
  * Gives a number as a hexadecimal string, for example 0x1D50490. /slop
  * ROM offsets usually use this format. /slop
  */

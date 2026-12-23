@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadRom } from '../src/rom.ts';
+import { loadRom, type RomHeader } from '../src/rom.ts';
 
 function makeZ64(): Uint8Array {
   const bytes = new Uint8Array(0x80);
@@ -33,7 +33,7 @@ const expectedHeader = {
   crc1: 0x635a2bff,
   crc2: 0x8b022326,
   entryPoint: 0x80246000,
-};
+} as const satisfies RomHeader;
 
 test('reads the header of a z64 ROM', () => {
   const rom = loadRom(makeZ64());
