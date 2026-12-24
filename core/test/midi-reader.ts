@@ -7,6 +7,8 @@ export type ReadEvent =
   | { tick: number; kind: 'control'; channel: number; controller: number; value: number }
   | { tick: number; kind: 'program'; channel: number; program: number }
   | { tick: number; kind: 'pitchBend'; channel: number; value: number }
+  | { tick: number; kind: 'keyPressure'; channel: number; key: number; value: number }
+  | { tick: number; kind: 'channelPressure'; channel: number; value: number }
   | { tick: number; kind: 'meta'; type: number; data: number[] };
 
 export interface ReadMidi {
@@ -60,6 +62,12 @@ export function readMidi(bytes: Uint8Array): ReadMidi {
           break;
         case 0xc0:
           events.push({ tick, kind: 'program', channel, program: cursor.u8() });
+          break;
+        case 0xa0:
+          events.push({ tick, kind: 'keyPressure', channel, key: cursor.u8(), value: cursor.u8() });
+          break;
+        case 0xd0:
+          events.push({ tick, kind: 'channelPressure', channel, value: cursor.u8() });
           break;
         case 0xe0: {
           const low = cursor.u8();
