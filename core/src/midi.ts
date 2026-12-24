@@ -1,13 +1,7 @@
 import { ByteWriter } from './bytes.ts';
 import { sequenceEnd, type ControlName, type NoteEvent, type Sequence, type SequenceEvent, type Track } from './song.ts';
+import { success, type Result } from './result.ts';
 import { WarningList } from './warnings.ts';
-
-export interface MidiOutput {
-  /** The bytes of a Standard MIDI File (type 1). /slop */
-  bytes: Uint8Array;
-  /** Problems that the writer found. The file is usable, but it is not fully the same as the sequence. /slop */
-  warnings: string[];
-}
 
 const CONTROLLER_NUMBERS = {
   volume: 7,
@@ -52,8 +46,11 @@ interface WriteContext {
   warnings: WarningList;
 }
 
-/** Writes a sequence as a Standard MIDI File. /slop */
-export function writeMidi(sequence: Sequence): MidiOutput {
+/**
+ * Writes a sequence as a Standard MIDI File (type 1). /slop
+ * The warnings tell where the file is not fully the same as the sequence. /slop
+ */
+export function writeMidi(sequence: Sequence): Result<Uint8Array> {
   const { ticksPerBeat } = sequence;
   if (!Number.isInteger(ticksPerBeat) || ticksPerBeat <= 0) {
     throw new RangeError(`ticksPerBeat must be a positive integer, not ${ticksPerBeat}`);
@@ -84,7 +81,7 @@ export function writeMidi(sequence: Sequence): MidiOutput {
   out.u16(eventLists.length);
   out.u16(Math.round(ticksPerBeat / divisor));
   for (const events of eventLists) writeTrackChunk(out, events, context.toMidiTick(context.endTick));
-  return { bytes: out.toUint8Array(), warnings: warnings.list() };
+  return success(out.toUint8Array(), warnings.list());
 }
 
 /**

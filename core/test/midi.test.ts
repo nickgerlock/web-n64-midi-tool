@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeMidi } from '../src/midi.ts';
 import type { Sequence, SequenceEvent, Track } from '../src/song.ts';
+import { expectSuccess } from './expect-success.ts';
 import { musicEvents, readMidi } from './midi-reader.ts';
 
 function sequence(tracks: Track[], extra: Partial<Sequence> = {}): Sequence {
@@ -17,7 +18,7 @@ function note(tick: number, length: number, key = 60, extra: object = {}): Seque
 }
 
 test('writes the exact bytes of an empty sequence', () => {
-  const { bytes, warnings } = writeMidi(sequence([]));
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([])));
   assert.deepEqual(
     [...bytes],
     [
@@ -29,14 +30,14 @@ test('writes the exact bytes of an empty sequence', () => {
 });
 
 test('writes a header with one track more than the sequence', () => {
-  const midi = readMidi(writeMidi(sequence([track([]), track([])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([]), track([])]))).value);
   assert.equal(midi.format, 1);
   assert.equal(midi.ticksPerBeat, 480);
   assert.equal(midi.tracks.length, 3);
 });
 
 test('writes a note as a note-on and a note-off', () => {
-  const midi = readMidi(writeMidi(sequence([track([note(0, 480)])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([note(0, 480)])]))).value);
   assert.deepEqual(musicEvents(midi.tracks[1]!), [
     { tick: 0, kind: 'noteOn', channel: 0, key: 60, velocity: 100 },
     { tick: 480, kind: 'noteOff', channel: 0, key: 60 },
@@ -44,12 +45,12 @@ test('writes a note as a note-on and a note-off', () => {
 });
 
 test('ends every track at the end of the sequence', () => {
-  const midi = readMidi(writeMidi(sequence([track([note(0, 100)]), track([note(0, 960)])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([note(0, 100)]), track([note(0, 960)])]))).value);
   for (const events of midi.tracks) assert.deepEqual(events.at(-1), { tick: 960, kind: 'meta', type: 0x2f, data: [] });
 });
 
 test('writes tempo changes in the first track', () => {
-  const midi = readMidi(writeMidi(sequence([], { tempo: [{ tick: 0, beatsPerMinute: 120 }, { tick: 480, beatsPerMinute: 60 }] })).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([], { tempo: [{ tick: 0, beatsPerMinute: 120 }, { tick: 480, beatsPerMinute: 60 }] }))).value);
   const tempo = midi.tracks[0]!.filter((e) => e.kind === 'meta' && e.type === 0x51);
   assert.deepEqual(tempo, [
     { tick: 0, kind: 'meta', type: 0x51, data: [0x07, 0xa1, 0x20] },
@@ -58,7 +59,7 @@ test('writes tempo changes in the first track', () => {
 });
 
 test('writes a tempo ramp as steps', () => {
-  const midi = readMidi(writeMidi(sequence([], { tempo: [{ tick: 0, beatsPerMinute: 120 }, { tick: 480, beatsPerMinute: 60, rampLength: 480 }] })).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([], { tempo: [{ tick: 0, beatsPerMinute: 120 }, { tick: 480, beatsPerMinute: 60, rampLength: 480 }] }))).value);
   const tempo = midi.tracks[0]!.filter((e) => e.kind === 'meta' && e.type === 0x51);
   assert.equal(tempo.length, 1 + 33);
   assert.deepEqual(tempo.at(-1), { tick: 960, kind: 'meta', type: 0x51, data: [0x0f, 0x42, 0x40] });
@@ -66,7 +67,7 @@ test('writes a tempo ramp as steps', () => {
 
 test('marks the loop with loopStart and loopEnd markers', () => {
   const text = (name: string) => Array.from(name, (c) => c.charCodeAt(0));
-  const midi = readMidi(writeMidi(sequence([track([note(0, 960)])], { loop: { start: 480 } })).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([note(0, 960)])], { loop: { start: 480 } }))).value);
   const markers = midi.tracks[0]!.filter((e) => e.kind === 'meta' && e.type === 0x06);
   assert.deepEqual(markers, [
     { tick: 480, kind: 'meta', type: 0x06, data: text('loopStart') },
@@ -76,25 +77,25 @@ test('marks the loop with loopStart and loopEnd markers', () => {
 
 test('gives tracks their own channels, and does not use channel 10 for them', () => {
   const tracks = Array.from({ length: 11 }, () => track([note(0, 10)]));
-  const midi = readMidi(writeMidi(sequence(tracks)).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence(tracks))).value);
   const channels = midi.tracks.slice(1).map((events) => musicEvents(events)[0]!).map((e) => ('channel' in e ? e.channel : -1));
   assert.deepEqual(channels, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11]);
 });
 
 test('puts percussion tracks on channel 10', () => {
-  const midi = readMidi(writeMidi(sequence([track([note(0, 10)], { percussion: true }), track([note(0, 10)])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([note(0, 10)], { percussion: true }), track([note(0, 10)])]))).value);
   assert.equal((musicEvents(midi.tracks[1]!)[0] as { channel: number }).channel, 9);
   assert.equal((musicEvents(midi.tracks[2]!)[0] as { channel: number }).channel, 0);
 });
 
 test('warns when tracks must share channels', () => {
-  const { warnings } = writeMidi(sequence(Array.from({ length: 16 }, () => track([]))));
+  const { warnings } = expectSuccess(writeMidi(sequence(Array.from({ length: 16 }, () => track([])))));
   assert.equal(warnings.length, 1);
   assert.match(warnings[0]!, /16 tracks need a channel, but MIDI has only 15/);
 });
 
 test('stops a note before the next note on the same key starts at the same tick', () => {
-  const midi = readMidi(writeMidi(sequence([track([note(0, 480), note(480, 480)])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([note(0, 480), note(480, 480)])]))).value);
   assert.deepEqual(
     musicEvents(midi.tracks[1]!).map((e) => `${e.tick} ${e.kind}`),
     ['0 noteOn', '480 noteOff', '480 noteOn', '960 noteOff'],
@@ -102,7 +103,7 @@ test('stops a note before the next note on the same key starts at the same tick'
 });
 
 test('stops an overlapped note early, and warns', () => {
-  const { bytes, warnings } = writeMidi(sequence([track([note(0, 960), note(480, 480)])]));
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 960), note(480, 480)])])));
   assert.deepEqual(
     musicEvents(readMidi(bytes).tracks[1]!).map((e) => `${e.tick} ${e.kind}`),
     ['0 noteOn', '480 noteOff', '480 noteOn', '960 noteOff'],
@@ -111,24 +112,24 @@ test('stops an overlapped note early, and warns', () => {
 });
 
 test('leaves out notes that cannot be written, and warns', () => {
-  const { bytes, warnings } = writeMidi(sequence([track([note(0, 10, 128), note(0, 0, 60), note(0, 10, 61)])]));
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, 128), note(0, 0, 60), note(0, 10, 61)])])));
   assert.equal(musicEvents(readMidi(bytes).tracks[1]!).length, 2);
   assert.equal(warnings.length, 2);
 });
 
 test('changes a velocity of 0 to 1', () => {
-  const { bytes, warnings } = writeMidi(sequence([track([note(0, 10, 60, { velocity: 0 })])]));
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, 60, { velocity: 0 })])])));
   assert.deepEqual(musicEvents(readMidi(bytes).tracks[1]!)[0], { tick: 0, kind: 'noteOn', channel: 0, key: 60, velocity: 1 });
   assert.match(warnings[0]!, /velocity/);
 });
 
 test('writes instruments, with banks and with numbers above 127', () => {
   const midi = readMidi(
-    writeMidi(sequence([track([
+    expectSuccess(writeMidi(sequence([track([
       { type: 'instrument', tick: 0, program: 5 },
       { type: 'instrument', tick: 10, program: 3, bank: 2 },
       { type: 'instrument', tick: 20, program: 130 },
-    ])])).bytes,
+    ])]))).value,
   );
   assert.deepEqual(musicEvents(midi.tracks[1]!), [
     { tick: 0, kind: 'program', channel: 0, program: 5 },
@@ -142,7 +143,7 @@ test('writes instruments, with banks and with numbers above 127', () => {
 });
 
 test('starts each track with its pitch bend range', () => {
-  const midi = readMidi(writeMidi(sequence([track([], { pitchBendRange: 12 }), track([])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([], { pitchBendRange: 12 }), track([])]))).value);
   const range = (events: typeof midi.tracks[number]) =>
     events.filter((e) => e.kind === 'control').map((e) => (e as { controller: number; value: number }))
       .map((e) => [e.controller, e.value]);
@@ -152,23 +153,23 @@ test('starts each track with its pitch bend range', () => {
 
 test('writes pitch bends as 14-bit values', () => {
   const bends = [-1, 0, 1].map((amount, i): SequenceEvent => ({ type: 'pitchBend', tick: i, amount }));
-  const midi = readMidi(writeMidi(sequence([track(bends)])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(bends)]))).value);
   assert.deepEqual(musicEvents(midi.tracks[1]!).map((e) => (e as { value: number }).value), [0, 8192, 16383]);
 });
 
 test('writes controls with their MIDI controller numbers', () => {
   const names = ['volume', 'pan', 'expression', 'reverb', 'chorus', 'modulation'] as const;
   const controls = names.map((control, i): SequenceEvent => ({ type: 'control', tick: i, control, value: 50 }));
-  const midi = readMidi(writeMidi(sequence([track(controls)])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(controls)]))).value);
   assert.deepEqual(musicEvents(midi.tracks[1]!).map((e) => (e as { controller: number }).controller), [7, 10, 11, 91, 93, 1]);
 });
 
 test('writes a control ramp as one step for each value', () => {
   const midi = readMidi(
-    writeMidi(sequence([track([
+    expectSuccess(writeMidi(sequence([track([
       { type: 'control', tick: 0, control: 'volume', value: 0 },
       { type: 'control', tick: 0, control: 'volume', value: 127, rampLength: 480 },
-    ])])).bytes,
+    ])]))).value,
   );
   const values = musicEvents(midi.tracks[1]!).map((e) => [e.tick, (e as { value: number }).value]);
   assert.deepEqual(values.slice(0, 2), [[0, 0], [0, 0]]);
@@ -178,10 +179,10 @@ test('writes a control ramp as one step for each value', () => {
 
 test('stops a ramp at the next event of the same control', () => {
   const midi = readMidi(
-    writeMidi(sequence([track([
+    expectSuccess(writeMidi(sequence([track([
       { type: 'control', tick: 0, control: 'volume', value: 127, rampLength: 1000 },
       { type: 'control', tick: 100, control: 'volume', value: 10 },
-    ])])).bytes,
+    ])]))).value,
   );
   const events = musicEvents(midi.tracks[1]!);
   assert.ok(events.slice(0, -1).every((e) => e.tick < 100));
@@ -190,11 +191,11 @@ test('stops a ramp at the next event of the same control', () => {
 
 test('writes the pan of a note, then goes back to the pan of the track', () => {
   const midi = readMidi(
-    writeMidi(sequence([track([
+    expectSuccess(writeMidi(sequence([track([
       { type: 'control', tick: 0, control: 'pan', value: 64 },
       note(0, 100, 60, { pan: 0 }),
       note(200, 100, 62),
-    ])])).bytes,
+    ])]))).value,
   );
   assert.deepEqual(musicEvents(midi.tracks[1]!).map((e) => `${e.tick} ${e.kind} ${'value' in e ? e.value : ''}`.trim()), [
     '0 control 64',
@@ -208,29 +209,29 @@ test('writes the pan of a note, then goes back to the pan of the track', () => {
 });
 
 test('warns when notes with different pans play at the same time', () => {
-  const { warnings } = writeMidi(sequence([track([note(0, 100, 60, { pan: 0 }), note(50, 100, 62, { pan: 127 })])]));
+  const { warnings } = expectSuccess(writeMidi(sequence([track([note(0, 100, 60, { pan: 0 }), note(50, 100, 62, { pan: 127 })])])));
   assert.ok(warnings.some((w) => /different pan or volume play at the same time/.test(w)));
 });
 
 test('changes control values that are not valid, and warns', () => {
-  const { bytes, warnings } = writeMidi(sequence([track([{ type: 'control', tick: 0, control: 'volume', value: 200 }])]));
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([{ type: 'control', tick: 0, control: 'volume', value: 200 }])])));
   assert.deepEqual(musicEvents(readMidi(bytes).tracks[1]!)[0], { tick: 0, kind: 'control', channel: 0, controller: 7, value: 127 });
   assert.match(warnings[0]!, /volume values/);
 });
 
 test('does not write format-specific events', () => {
   const event: SequenceEvent = { type: 'formatSpecific', tick: 0, format: 'test', command: 1, data: new Uint8Array() };
-  const midi = readMidi(writeMidi(sequence([track([event])])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([event])]))).value);
   assert.deepEqual(musicEvents(midi.tracks[1]!), []);
 });
 
 test('writes the track name', () => {
-  const midi = readMidi(writeMidi(sequence([track([], { name: 'Bass' })])).bytes);
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([], { name: 'Bass' })]))).value);
   assert.deepEqual(midi.tracks[1]![0], { tick: 0, kind: 'meta', type: 0x03, data: [0x42, 0x61, 0x73, 0x73] });
 });
 
 test('divides all times if there are too many ticks per beat, and warns', () => {
-  const { bytes, warnings } = writeMidi({ ticksPerBeat: 0x10000, tempo: [], tracks: [track([note(0, 0x10000)])] });
+  const { value: bytes, warnings } = expectSuccess(writeMidi({ ticksPerBeat: 0x10000, tempo: [], tracks: [track([note(0, 0x10000)])] }));
   const midi = readMidi(bytes);
   assert.equal(midi.ticksPerBeat, 0x5555);
   assert.equal(musicEvents(midi.tracks[1]!)[1]!.tick, 0x5555);

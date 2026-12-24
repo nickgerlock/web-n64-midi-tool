@@ -1,12 +1,6 @@
 import { sequenceEnd, type Sequence, type SequenceEvent, type Song, type TempoChange, type Track } from './song.ts';
+import { success, type Result } from './result.ts';
 import { WarningList } from './warnings.ts';
-
-export interface RenderedSong {
-  /** The full song as one timeline. /slop */
-  sequence: Sequence;
-  /** Problems that the renderer found. The sequence is usable, but it is not fully the same as the song. /slop */
-  warnings: string[];
-}
 
 export interface RenderSongOptions {
   /** The number of times that the loop section plays. The default is 1. /slop */
@@ -20,8 +14,9 @@ const DEFAULT_PITCH_BEND_RANGE = 2;
  * First, the renderer joins the sequences of the song, one after the other. /slop
  * Then it writes out the loop of the last sequence `loopCount` times. /slop
  * The renderer does not change the song. /slop
+ * The warnings tell where the result is not fully the same as the song. /slop
  */
-export function renderSong(song: Song, options: RenderSongOptions = {}): RenderedSong {
+export function renderSong(song: Song, options: RenderSongOptions = {}): Result<Sequence> {
   const loopCount = options.loopCount ?? 1;
   if (!Number.isInteger(loopCount) || loopCount < 1) {
     throw new RangeError(`loopCount must be an integer of 1 or more, not ${loopCount}`);
@@ -30,7 +25,7 @@ export function renderSong(song: Song, options: RenderSongOptions = {}): Rendere
 
   const warnings = new WarningList();
   const joined = joinSequences(song.sequences, warnings);
-  return { sequence: writeOutLoop(joined, loopCount), warnings: warnings.list() };
+  return success(writeOutLoop(joined, loopCount), warnings.list());
 }
 
 /**
