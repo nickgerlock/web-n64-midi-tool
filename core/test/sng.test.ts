@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ByteReader } from '../src/bytes.ts';
+import { sng } from '../src/sequence-formats/sng.ts';
+import type { SequenceEvent } from '../src/song.ts';
+import { expectSuccess } from './expect-success.ts';
+import { binarySng, oldSng } from './sng-bytes.ts';
+
+function notes(events: SequenceEvent[]): [tick: number, key: number, length: number, velocity: number][] {
+  return events.flatMap((event) => (event.type === 'note' ? [[event.tick, event.key, event.length, event.velocity] as [number, number, number, number]] : []));
+}
+
+test('reads notes, rests, instruments, controls and tempo', () => {
+  const data = oldSng({
+    tracks: [
+      [
+        0x85, 0x78,
+        0x81, 0x05,
+        0x9c, 0x80,
+        0xa2, 0x20,
+        0xa6, 0x64,
+        0x30, 0x64, 0x18,
+        0x60, 0x00, 0x0c,
+        0x8d, 0xfe,
+        0x30, 0x50, 0x81, 0x00,
+        0x80,
+      ],
+    ],
+  });
+  const { value: sequence, warnings } = expectSuccess(sng.parse(data));
+  assert.deepEqual(warnings, []);
+  assert.equal(sequence.ticksPerBeat, 48);
+  assert.deepEqual(sequence.tempo, [{ tick: 0, beatsPerMinute: 120 }]);
+  assert.equal(sequence.loop, undefined);
+  assert.deepEqual(sequence.tracks, [
+    {
+      events: [
+        { type: 'control', tick: 0, control: 'pan', value: 64 },
+        { type: 'control', tick: 0, control: 'reverb', value: 32 },
+        { type: 'control', tick: 0, control: 'volume', value: 100 },
+        { type: 'instrument', tick: 0, program: 5 },
+        { type: 'note', tick: 0, length: 24, key: 60, velocity: 100 },
+        { type: 'note', tick: 36, length: 256, key: 58, velocity: 80 },
+      ],
+    },
+  ]);
+});
+
+test('uses fixed lengths and velocities', () => {
+  const data = oldSng({
+    tracks: [
+      [
+        0x8b, 0x10,
+        0x30, 0x40,
+        0x32, 0xc8,
+        0x34,
+        0x99, 0xac,
+        0x36, 0x50, 0x08,
+        0x9b, 0x22, 0x37, 0x08,
+        0x99, 0x38, 0x11, 0x08,
+        0x9a, 0x39, 0x08,
+        0x80,
+      ],
+    ],
+  });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [
+    [0, 60, 16, 64],
+    [16, 62, 16, 72],
+    [32, 64, 16, 72],
+    [48, 66, 8, 80],
+    [56, 67, 8, 34],
+    [64, 68, 8, 17],
+    [72, 69, 8, 34],
+  ]);
+});
+
+test('makes notes shorter with a release time, but does not change the time to the next note', () => {
+  const data = oldSng({ tracks: [[0x86, 0x00, 0x04, 0x30, 0x64, 0x10, 0x87, 0x01, 0x30, 0x64, 0x10, 0x80]] });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [[0, 60, 4, 100], [16, 60, 16, 100]]);
+});
+
+test('treats notes with velocity 0 as rests', () => {
+  const data = oldSng({ tracks: [[0x00, 0x00, 0x10, 0x30, 0x64, 0x10, 0x80]] });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [[16, 60, 16, 100]]);
+});
+
+test('makes the loops of the tracks into one loop of the sequence', () => {
+  const data = oldSng({
+    tracks: [
+      [0x30, 0x64, 0x10, 0x95, 0xff, 0x32, 0x64, 0x20, 0x96],
+      [0x30, 0x64, 0x08, 0x95, 0xff, 0x34, 0x64, 0x20, 0x96],
+    ],
+  });
+  const { value: sequence, warnings } = expectSuccess(sng.parse(data));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(sequence.loop, { start: 16, end: 48 });
+  assert.deepEqual(notes(sequence.tracks[1]!.events), [[0, 60, 8, 100], [8, 64, 32, 100], [40, 64, 32, 100]]);
+});
+
+test('makes volume and pitch bend streams into events where the value changes', () => {
+  const data = oldSng({
+    tracks: [[0x30, 0x64, 0x30, 0x80]],
+    volume: [[0x7f, 0x7f, 0xe4, 0x02, 0x50]],
+    pitchBend: [[0xc0, 0x80, 0x10, 0x60]],
+  });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(sequence.tracks[0]!.events, [
+    { type: 'control', tick: 0, control: 'volume', value: 127 },
+    { type: 'pitchBend', tick: 0, amount: 0 },
+    { type: 'instrument', tick: 0, program: 0 },
+    { type: 'note', tick: 0, length: 48, key: 60, velocity: 100 },
+    { type: 'control', tick: 2, control: 'volume', value: 100 },
+    { type: 'control', tick: 6, control: 'volume', value: 80 },
+    { type: 'pitchBend', tick: 18, amount: 0.5 },
+  ]);
+});
+
+test('plays drum notes with the instrument, key and pan of their drum table entry', () => {
+  const data = binarySng({
+    instruments: [40, 41, 42],
+    master: [0x85, 0x64, 0x80],
+    drums: [0, 0x01, 0, 0, 0x20, 0x24, 0, 0x02, 0, 0, 0xc0, 0x26],
+    tracks: [[0x81, 0x00, 0x30, 0x64, 0x10, 0x9e, 0x00, 0x00, 0x64, 0x10, 0x01, 0x64, 0x10, 0x9f, 0x30, 0x64, 0x10, 0x80]],
+  });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(sequence.tempo, [{ tick: 0, beatsPerMinute: 100 }]);
+  assert.deepEqual(sequence.tracks, [
+    {
+      events: [
+        { type: 'instrument', tick: 0, program: 40 },
+        { type: 'note', tick: 0, length: 16, key: 60, velocity: 100 },
+        { type: 'instrument', tick: 16, program: 41 },
+        { type: 'note', tick: 16, length: 16, key: 48, velocity: 100, pan: 16 },
+        { type: 'instrument', tick: 32, program: 42 },
+        { type: 'note', tick: 32, length: 16, key: 50, velocity: 100, pan: 96 },
+        { type: 'instrument', tick: 48, program: 40 },
+        { type: 'note', tick: 48, length: 16, key: 60, velocity: 100 },
+      ],
+    },
+  ]);
+});
+
+test('keeps other commands as format-specific events', () => {
+  const data = oldSng({ tracks: [[0x88, 0x01, 0x02, 0x03, 0x8a, 0x80]] });
+  const { value: sequence, warnings } = expectSuccess(sng.parse(data));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(sequence.tracks[0]!.events, [
+    { type: 'formatSpecific', tick: 0, format: 'sng', command: 0x88, name: 'Vibrato up', data: Uint8Array.of(1, 2, 3) },
+    { type: 'formatSpecific', tick: 0, format: 'sng', command: 0x8a, name: 'Solo', data: new Uint8Array(0) },
+  ]);
+});
+
+test('keeps the master track when it has commands other than tempo', () => {
+  const data = binarySng({ instruments: [], master: [0x85, 0x64, 0xaa, 0x01, 0x80], tracks: [[0x30, 0x64, 0x10, 0x80]] });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.equal(sequence.tracks.length, 2);
+  assert.deepEqual(sequence.tracks[0]!.events, [
+    { type: 'formatSpecific', tick: 0, format: 'sng', command: 0xaa, name: 'Master effect', data: Uint8Array.of(1) },
+  ]);
+});
+
+test('fails on data that is not SNG', () => {
+  const unknown = oldSng({ tracks: [[0x30, 0x64, 0x10, 0xff, 0x80]] });
+  const cases: [Uint8Array, RegExp][] = [
+    [new Uint8Array(0x40), /not start with a known SNG header/],
+    [unknown, /Track 1: the command 0xFF at .* is not known/],
+    [oldSng({ tracks: [[0x30, 0x64, 0x10]] }).subarray(0, 0x41), /Cannot read/],
+  ];
+  for (const [data, error] of cases) {
+    const result = sng.parse(data);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.match(result.error, error);
+  }
+});
+
+test('probe finds a sequence, and gives the length to the end of its last track', () => {
+  const sequence = oldSng({ tracks: [[0x30, 0x64, 0x10, 0x80], [0x32, 0x64, 0x10, 0x80]] });
+  const data = new Uint8Array(8 + sequence.length + 0x40);
+  data.set(sequence, 8);
+  const reader = new ByteReader(data);
+  assert.deepEqual(sng.probe!(reader, 8), { length: 0x38 });
+  assert.equal(sng.probe!(reader, 0), null);
+  assert.equal(sng.probe!(reader, 12), null);
+});
+
+test('probe does not find a header whose tables are not in their places', () => {
+  const data = oldSng({ tracks: [[0x30, 0x64, 0x10, 0x80]] });
+  new DataView(data.buffer).setUint32(8, 0x20);
+  assert.equal(sng.probe!(new ByteReader(data), 0), null);
+});
