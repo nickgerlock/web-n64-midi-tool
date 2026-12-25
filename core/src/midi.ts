@@ -1,5 +1,5 @@
 import { ByteWriter } from './bytes.ts';
-import { sequenceEnd, type ControlName, type NoteEvent, type Sequence, type SequenceEvent, type Track } from './song.ts';
+import { CONTROL_DEFAULTS, DEFAULT_PITCH_BEND_RANGE, sequenceEnd, type ControlName, type NoteEvent, type Sequence, type SequenceEvent, type Track } from './song.ts';
 import { success, type Result } from './result.ts';
 import { WarningList } from './warnings.ts';
 
@@ -12,18 +12,7 @@ const CONTROLLER_NUMBERS = {
   modulation: 1,
 } as const satisfies Record<ControlName, number>;
 
-/** The General MIDI start values. A ramp starts from one of these if the track set no value before. /slop */
-const CONTROLLER_DEFAULTS = {
-  volume: 100,
-  pan: 64,
-  expression: 127,
-  reverb: 40,
-  chorus: 0,
-  modulation: 0,
-} as const satisfies Record<ControlName, number>;
-
 const DEFAULT_BEATS_PER_MINUTE = 120;
-const DEFAULT_PITCH_BEND_RANGE = 2;
 const PERCUSSION_CHANNEL = 9;
 const MAX_TICKS_PER_BEAT = 0x7fff;
 /** A tempo or pitch bend ramp has this number of steps in each beat. /slop */
@@ -155,7 +144,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
     switch (event.type) {
       case 'control': {
         const controller = CONTROLLER_NUMBERS[event.control];
-        const from = current[event.control] ?? CONTROLLER_DEFAULTS[event.control];
+        const from = current[event.control] ?? CONTROL_DEFAULTS[event.control];
         const to = clamp(event.value, 0, 127, event.control);
         for (const point of rampPoints(event.tick, event.rampLength, cutoff, from, to, 1, Math.round)) {
           events.add(point.tick, [0xb0 | channel, controller, point.value]);
@@ -207,7 +196,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
   });
 
   for (const restore of restores) {
-    const value = valueAt(history[restore.control], restore.tick) ?? CONTROLLER_DEFAULTS[restore.control];
+    const value = valueAt(history[restore.control], restore.tick) ?? CONTROL_DEFAULTS[restore.control];
     events.add(restore.tick, [0xb0 | channel, CONTROLLER_NUMBERS[restore.control], value], EVENT_PRIORITY.restore);
   }
   return events;
@@ -228,7 +217,7 @@ function writeNoteOverride(
   restores: { tick: number; control: 'pan' | 'volume' }[],
   end: number,
 ): number {
-  const trackValue = current[control] ?? CONTROLLER_DEFAULTS[control];
+  const trackValue = current[control] ?? CONTROL_DEFAULTS[control];
   const noteValue = note[control];
   if (noteValue === undefined) return trackValue;
   const value = clamp(noteValue, 0, 127, control);

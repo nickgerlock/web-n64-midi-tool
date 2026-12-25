@@ -24,7 +24,7 @@ export interface TempoChange {
 export interface Track {
   name?: string;
   percussion?: boolean;
-  /** The pitch bend range, in semitones. If you do not set it, the MIDI writer uses 2. /slop */
+  /** The pitch bend range, in semitones. If you do not set it, the range is DEFAULT_PITCH_BEND_RANGE. /slop */
   pitchBendRange?: number;
   events: SequenceEvent[];
 }
@@ -71,6 +71,19 @@ export interface InstrumentEvent {
  * - `modulation`: the quantity of vibrato. /slop
  */
 export type ControlName = 'volume' | 'pan' | 'expression' | 'reverb' | 'chorus' | 'modulation';
+
+/** The value of a control before the first change on its track. These are the General MIDI start values. /slop */
+export const CONTROL_DEFAULTS = {
+  volume: 100,
+  pan: 64,
+  expression: 127,
+  reverb: 40,
+  chorus: 0,
+  modulation: 0,
+} as const satisfies Record<ControlName, number>;
+
+/** The pitch bend range of a track that does not set one, in semitones. /slop */
+export const DEFAULT_PITCH_BEND_RANGE = 2;
 
 /** A change of one control on a track. /slop */
 export interface ControlEvent {

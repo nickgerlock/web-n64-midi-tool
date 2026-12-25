@@ -1,4 +1,4 @@
-import { sequenceEnd, type Sequence, type SequenceEvent, type Song, type TempoChange, type Track } from './song.ts';
+import { DEFAULT_PITCH_BEND_RANGE, sequenceEnd, type Sequence, type SequenceEvent, type Song, type TempoChange, type Track } from './song.ts';
 import { success, type Result } from './result.ts';
 import { WarningList } from './warnings.ts';
 
@@ -6,8 +6,6 @@ export interface RenderSongOptions {
   /** The number of times that the loop section plays. The default is 1. /slop */
   loopCount?: number;
 }
-
-const DEFAULT_PITCH_BEND_RANGE = 2;
 
 /**
  * Makes one timeline from a song. /slop
