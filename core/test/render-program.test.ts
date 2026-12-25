@@ -74,13 +74,39 @@ function introAndLoop(noteLength: number) {
 
 test('finds a loop where the state key repeats', () => {
   const { value } = expectSuccess(renderProgram(introAndLoop(2)));
-  assert.deepEqual(value.sequence.loop, { start: 5, end: 13 });
+  assert.deepEqual(value.sequence.loop, { start: 4, end: 12 });
 });
 
 test('gives a note that sounds over the loop end its full length', () => {
   const { value } = expectSuccess(renderProgram(introAndLoop(10)));
-  assert.deepEqual(value.sequence.loop, { start: 5, end: 13 });
-  assert.deepEqual(notes(value.sequence), [[4, 10, 60], [12, 10, 60]]);
+  assert.deepEqual(value.sequence.loop, { start: 4, end: 12 });
+  assert.deepEqual(notes(value.sequence), [[4, 10, 60]]);
+});
+
+test('starts a loop one tick after the repeated state if the two ticks have different events', () => {
+  // The state after tick 4 is the same as after tick 12, but only tick 12 has a note. /slop
+  let id = 0;
+  const played = program((tick) => {
+    const events: PlaybackEvent[] = tick === 0 ? [start] : [];
+    if (tick === 12) events.push(on(++id));
+    if (tick === 13) events.push(off(id));
+    return { events, ...(tick >= 4 && { stateKey: String((tick - 4) % 8) }) };
+  });
+  assert.deepEqual(expectSuccess(renderProgram(played)).value.sequence.loop, { start: 5, end: 13 });
+});
+
+test('starts a loop at the repeated tick if its other events only set values that are already set', () => {
+  let id = 0;
+  const instrument: PlaybackEvent = { type: 'trackEvent', track: 'a', event: { type: 'instrument', program: 3 } };
+  const played = program((tick) => {
+    const events: PlaybackEvent[] = [];
+    if (tick === 4) events.push(start, instrument, { type: 'tempo', beatsPerMinute: 100 });
+    if (tick >= 4 && (tick - 4) % 8 === 0) events.push(off(id), on(++id));
+    return { events, ...(tick >= 4 && { stateKey: String((tick - 4) % 8) }) };
+  });
+  const { sequence } = expectSuccess(renderProgram(played)).value;
+  assert.deepEqual(sequence.loop, { start: 4, end: 12 });
+  assert.deepEqual(notes(sequence), [[4, 8, 60]]);
 });
 
 test('closes the notes that sound when the playback stops', () => {
@@ -102,8 +128,8 @@ test('gives the inputs to the playback, and looks for a loop only after the last
   );
   const { value } = expectSuccess(renderProgram(played, { inputChanges: [{ tick: 8, input: 'port', value: 1 }] }));
   assert.deepEqual(value.inputsRead, ['port']);
-  assert.deepEqual(notes(value.sequence).map(([tick, , key]) => [tick, key]), [[0, 60], [4, 60], [8, 61], [12, 61]]);
-  assert.deepEqual(value.sequence.loop, { start: 9, end: 13 });
+  assert.deepEqual(notes(value.sequence).map(([tick, , key]) => [tick, key]), [[0, 60], [4, 60], [8, 61]]);
+  assert.deepEqual(value.sequence.loop, { start: 8, end: 12 });
 });
 
 test('does not accept a loop in which the playback took random numbers', () => {

@@ -1,4 +1,4 @@
-import type { ControlEvent, FormatSpecificEvent, InstrumentEvent, PitchBendEvent } from '../song.ts';
+import type { ControlEvent, FormatSpecificEvent, Glide, InstrumentEvent, PitchBendEvent } from '../song.ts';
 
 /**
  * A sequence that is a program, as in the sound driver of the game. What it plays can change with inputs that the game /slop
@@ -54,6 +54,10 @@ export interface PlaybackTick {
   stateKey?: string;
   /** True if the playback has stopped. Then the program does not play more ticks. /slop */
   finished: boolean;
+  /** Problems in the data that did not stop the playback. /slop */
+  warnings?: string[];
+  /** If set, the playback cannot continue because of a problem in its data. /slop */
+  error?: string;
 }
 
 /** One event of a playback. The tick of the event is the tick of the PlaybackTick. /slop */
@@ -85,6 +89,10 @@ export interface NoteOn {
   velocity: number;
   pan?: number;
   volume?: number;
+  /** See NoteEvent.legato. /slop */
+  legato?: boolean;
+  /** See NoteEvent.glide. /slop */
+  glide?: Glide;
 }
 
 export interface NoteOff {

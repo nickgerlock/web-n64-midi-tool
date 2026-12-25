@@ -38,3 +38,18 @@ EAD games can also mute channels and fade them from outside the sequence. /slop
 Later, an input kind for channel mutes and fades can apply to all formats, also to formats that are not programs. /slop
 The catalog of a game can then give named mixes, for example "Mumbo's Mountain, underwater" (channel mask 0x0200). /slop
 The live player can change between the mixes, and the export can have an option to write one mix. /slop
+
+## Later versions of the EAD command set /slop
+
+The EAD interpreter plays the command set of Super Mario 64 (US). Later versions of the driver changed some commands. /slop
+Mario Kart 64 uses a version that is near the European version of Super Mario 64: it has the command E9 (note /slop
+priority, 1 argument), and the European version also changes F0 to F4, 6X and EB. Star Fox 64, Ocarina of Time and /slop
+Majora's Mask use a later version again (the "MML" of the Zelda decompilations). /slop
+Each version needs its command table, and the sequence table finder must select the version. /slop
+Star Fox 64, Ocarina of Time and Majora's Mask also keep the sound banks of each sequence in a different table. /slop
+
+## Legato notes and grouping by instrument /slop
+
+A legato note continues the previous note of its track. When the grouping puts the notes of two layers on one track, /slop
+a legato note can follow a note of the other layer. Super Mario 64 and Mario Kart 64 have no legato notes, so the /slop
+grouping does not handle this yet. /slop

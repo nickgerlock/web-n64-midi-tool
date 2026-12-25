@@ -44,10 +44,21 @@ export interface SequenceTableEntry {
 /** Finds the sequence table of a ROM. /slop */
 export type SequenceTableLocator = (rom: Rom) => Result<SequenceTableLocation>;
 
+/** A sequence table that the finder read. /slop */
+export interface ReadSequenceTable {
+  rom: Rom;
+  location: SequenceTableLocation;
+  /** All entries, also the aliases and the entries that the finder skips. /slop */
+  entries: SequenceTableEntry[];
+}
+
 export interface SequenceTableOptions<P> {
   locate: SequenceTableLocator;
-  /** The format params of the sequence of an entry. /slop */
-  params: (entry: SequenceTableEntry) => P;
+  /**
+   * Gives a function that gives the format params of the sequence of an entry. The finder calls `params` one time, /slop
+   * after it reads the table, so that it can read more data of the ROM (for example a table of sound banks). /slop
+   */
+  params: (table: ReadSequenceTable) => Result<(entry: SequenceTableEntry) => P>;
   /** Gives true for entries that the finder must not give as songs. /slop */
   skip?: (entry: SequenceTableEntry) => boolean;
 }
@@ -66,6 +77,9 @@ export function sequenceTable<P>(options: SequenceTableOptions<P>): SongFinder<P
       const read = location.layout.read(reader, location);
       if (!read.ok) return failure(read.error, [...located.warnings, ...read.warnings]);
       const warnings = [...located.warnings, ...read.warnings];
+      const paramsFor = options.params({ rom, location, entries: read.value });
+      warnings.push(...paramsFor.warnings);
+      if (!paramsFor.ok) return failure(paramsFor.error, warnings);
 
       const songs: FoundSong<P>[] = [];
       for (const entry of read.value) {
@@ -76,7 +90,7 @@ export function sequenceTable<P>(options: SequenceTableOptions<P>): SongFinder<P
         }
         songs.push({
           name: `Sequence ${entry.index}`,
-          sequences: [{ offset: entry.offset, ...(entry.length !== undefined && { length: entry.length }), params: options.params(entry) }],
+          sequences: [{ offset: entry.offset, ...(entry.length !== undefined && { length: entry.length }), params: paramsFor.value(entry) }],
         });
       }
       return success(songs, warnings);

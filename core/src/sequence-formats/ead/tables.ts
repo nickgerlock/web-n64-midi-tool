@@ -5,12 +5,14 @@ import type { Rom } from '../../rom.ts';
 import {
   describeTable,
   sequenceTable,
+  type ReadSequenceTable,
   type SequenceTableEntry,
   type SequenceTableLayout,
   type SequenceTableLocation,
   type SequenceTableLocator,
 } from '../../song-finders/sequence-table.ts';
 import type { SongFinder } from '../../song-finders/song-finder.ts';
+import type { EadParams } from './ead.ts';
 
 /**
  * The usual first command of an EAD sequence: "mutebhv" (0xD3), which sets what the sequence does when the game mutes /slop
@@ -170,19 +172,62 @@ function findTables(reader: ByteReader, rom: Uint8Array, withSeqFiles: boolean):
   return found;
 }
 
-export interface EadSequenceTableOptions<P> {
+export interface EadSequenceTableOptions {
   /** How to find the table. The default is searchEadSequenceTable. /slop */
   locate?: SequenceTableLocator;
-  params: (entry: SequenceTableEntry) => P;
   /** Also give sequence 0, which has the sound effects of the game, not music. The default is false. /slop */
   includeSoundEffects?: boolean;
 }
 
-/** Finds the songs of an EAD game from its sequence table. /slop */
-export function eadSequenceTable<P>(options: EadSequenceTableOptions<P>): SongFinder<P> {
+/**
+ * Finds the songs of an EAD game from its sequence table. /slop
+ * For a seqFile table, it also reads the sound banks of each sequence from the table of bank sets after the sequences. /slop
+ */
+export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFinder<EadParams> {
   return sequenceTable({
     locate: options.locate ?? searchEadSequenceTable,
-    params: options.params,
+    params(table) {
+      const bankSets = table.location.layout === seqFileLayout ? findBankSets(table) : undefined;
+      const warnings = bankSets ? [] : ['The sound banks of the sequences are not known, so the instruments have no bank numbers.'];
+      return success((entry) => (bankSets?.[entry.index] ? { banks: bankSets[entry.index] } : {}), warnings);
+    },
     skip: (entry) => entry.index === 0 && !options.includeSoundEffects,
   });
+}
+
+/** The table of bank sets can start this number of bytes after the end of the sequence data, or less. /slop */
+const MAX_BANK_SETS_GAP = 64;
+
+/**
+ * Finds and reads the table of bank sets of Super Mario 64 and Mario Kart 64. It follows the sequence data, at a /slop
+ * position that is a multiple of 16. /slop
+ * Layout: one u16 offset for each sequence, from the start of the table. At each offset: a u8 count, then the ids of /slop
+ * the banks in reverse order. The game uses the last id as the default bank, so this function gives the ids in the /slop
+ * other order: bank 0 is the default bank, as in EadParams. /slop
+ * Gives undefined if no position has a valid table. /slop
+ */
+function findBankSets({ rom, entries }: ReadSequenceTable): number[][] | undefined {
+  const dataEnd = Math.max(...entries.map((entry) => entry.offset + (entry.length ?? 0)));
+  const first = Math.ceil(dataEnd / 16) * 16;
+  for (let start = first; start <= first + MAX_BANK_SETS_GAP; start += 16) {
+    const sets = readBankSets(rom.bytes, start, entries.length);
+    if (sets) return sets;
+  }
+  return undefined;
+}
+
+function readBankSets(bytes: Uint8Array, start: number, count: number): number[][] | undefined {
+  const u16 = (at: number) => (bytes[at]! << 8) | bytes[at + 1]!;
+  if (start + 2 * count > bytes.length) return undefined;
+  // The sets follow the offsets, one after the other. /slop
+  let expected = 2 * count;
+  const sets: number[][] = [];
+  for (let index = 0; index < count; index++) {
+    if (u16(start + 2 * index) !== expected) return undefined;
+    const length = bytes[start + expected];
+    if (length === undefined || length === 0 || start + expected + 1 + length > bytes.length) return undefined;
+    sets.push([...bytes.subarray(start + expected + 1, start + expected + 1 + length)].reverse());
+    expected += 1 + length;
+  }
+  return sets;
 }
