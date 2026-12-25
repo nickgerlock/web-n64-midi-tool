@@ -2,7 +2,7 @@ import { ByteReader, hex, type Cursor } from '../bytes.ts';
 import { failure, success, type Result } from '../result.ts';
 import type { ControlName, Sequence, SequenceEvent, TempoChange, Track } from '../song.ts';
 import { WarningList } from '../warnings.ts';
-import type { SequenceFormat } from './sequence-format.ts';
+import type { StaticSequenceFormat } from './sequence-format.ts';
 import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-loops.ts';
 
 /**
@@ -17,7 +17,7 @@ import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-l
  * The binary header starts with 00000215 (possibly a version number, 2.15). It has an instrument table and a master track. /slop
  * The old header starts with the number of tracks. In our test games, only older games use it, but this is not confirmed. /slop
  */
-export const sng: SequenceFormat<SngParams | void> = {
+export const sng: StaticSequenceFormat<SngParams | void> = {
   id: 'sng',
   probe(data, at) {
     if (!readHeader(data, at)) return null;

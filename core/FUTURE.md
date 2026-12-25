@@ -26,3 +26,15 @@ In Wetrix, one voice repeats the same notes while the instrument changes in step
 This is possibly a filter sweep made from different versions of one sample. /slop
 Now each instrument goes on its own track. When we can read the sound banks, we can find out if these instruments are /slop
 versions of one sample. Then the export can put a family on one track with program changes. /slop
+
+## Channel mixes that the game controls /slop
+
+In some games, the game code makes channels of a song louder or quieter while it plays. The music data does not show this. /slop
+Example: Banjo-Kazooie plays all channels of a level song at all times. For each level, the game code selects a mask /slop
+of channels from the position of the player and the water state, and fades the channels to that mask. /slop
+The masks are in `src/core1/code_CE60.c` of the Banjo-Kazooie decompilation. A ROM scan cannot find them. /slop
+EAD games can also mute channels and fade them from outside the sequence. /slop
+
+Later, an input kind for channel mutes and fades can apply to all formats, also to formats that are not programs. /slop
+The catalog of a game can then give named mixes, for example "Mumbo's Mountain, underwater" (channel mask 0x0200). /slop
+The live player can change between the mixes, and the export can have an option to write one mix. /slop

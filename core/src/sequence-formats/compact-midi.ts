@@ -2,7 +2,7 @@ import { ByteReader, hex } from '../bytes.ts';
 import { failure, success, type Result } from '../result.ts';
 import type { ControlName, Sequence, SequenceEvent, TempoChange, Track } from '../song.ts';
 import { WarningList } from '../warnings.ts';
-import type { SequenceFormat } from './sequence-format.ts';
+import type { StaticSequenceFormat } from './sequence-format.ts';
 import { combineTrackLoops, type TrackWithLoop } from './track-loops.ts';
 
 /**
@@ -17,7 +17,7 @@ import { combineTrackLoops, type TrackWithLoop } from './track-loops.ts';
  * - Meta events 0x2E and 0x2D are the start and end of a loop. /slop
  * - The bytes FE hh ll cc repeat cc bytes from hhll bytes before the FE. FE FE is one FE byte. /slop
  */
-export const compactMidi: SequenceFormat = {
+export const compactMidi: StaticSequenceFormat = {
   id: 'compact-midi',
   probe(data, at) {
     if (!hasPossibleHeader(data, at)) return null;
