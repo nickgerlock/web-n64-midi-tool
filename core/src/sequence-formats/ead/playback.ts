@@ -252,8 +252,8 @@ export class Layer {
       if (count > MAX_COMMANDS_PER_TICK) throw new ScriptError(`The ${this.script.owner} script does not wait.`);
       const command = this.script.u8();
       if (command < 0xc0) {
-        this.playNote(command);
-        break;
+        if (this.playNote(command)) break;
+        continue;
       }
       if (player.runCommand(player.commands.layer, 'layer', this, command)) break;
     }
@@ -261,8 +261,11 @@ export class Layer {
     if (this.released && (this.note || this.continuousNotes)) this.release();
   }
 
-  /** Reads a note command and starts the note (the second part of seq_channel_layer_process_script). /slop */
-  private playNote(command: number): void {
+  /**
+   * Reads a note command and starts the note (the second part of seq_channel_layer_process_script). Gives false if /slop
+   * the layer reads its next command in the same tick. /slop
+   */
+  private playNote(command: number): boolean {
     const channel = this.channel;
     const player = channel.player;
     const script = this.script;
@@ -300,14 +303,19 @@ export class Layer {
     if (length === 0 && player.commands.zeroDelayNotesUseSampleLength) {
       player.warn('A note has a delay of 0, so in the game it sounds for the length of its sample. The playback does not know that length.');
     }
+    if (channel.muted) {
+      this.release();
+      this.released = true;
+      return !(player.commands.zeroDelayDoesNotWait && length === 0);
+    }
     if (player.commands.notesNeedChannelInstrument) {
       if (!channel.hasInstrument) {
         this.released = true;
-        return;
+        return true;
       }
     } else if (this.instrument === null && !channel.hasInstrument) {
       // The note does nothing: the note of the layer continues if it is legato. /slop
-      return;
+      return true;
     }
 
     const pitch = command - kind;
@@ -320,7 +328,7 @@ export class Layer {
       semitone = (pitch + player.transposition + channel.transposition + this.transposition) & 0xff;
       if (semitone >= 0x80) {
         this.released = true;
-        return;
+        return true;
       }
       if (this.portamento.mode !== 0) {
         const glided = this.glide(semitone);
@@ -333,12 +341,12 @@ export class Layer {
     if (key > 127) {
       player.warn(`A note is above MIDI key 127, so the playback left it out.`);
       this.released = true;
-      return;
+      return true;
     }
     const velocity = Math.min(this.velocity, 127);
     const legato = this.continuousNotes && this.note !== null;
     this.release();
-    if (velocity === 0) return;
+    if (velocity === 0) return true;
 
     const track = player.trackFor(channel, this, drums);
     const id = player.nextNoteId++;
@@ -354,6 +362,7 @@ export class Layer {
       ...(glide && { glide }),
     });
     this.note = { id, track, key };
+    return true;
   }
 
   /** Gives the key that the note ends on and the glide to it, from the portamento settings. /slop */
@@ -428,6 +437,8 @@ class ChannelSettings {
   vibratoRate = 0x800;
   vibratoDelay = 0;
   muteBehavior = 0;
+  /** If true, the layers of the channel play no notes (Majora's Mask). /slop */
+  muted = false;
   /** Values of envelope, release and sustain commands, by command number, as model events. /slop */
   formatSpecific = new Map<number, FormatSpecificEvent>();
   io: number[] = new Array<number>(8).fill(-1);
@@ -584,6 +595,7 @@ export class Channel extends ChannelSettings {
       this.vibratoRate,
       this.vibratoDelay,
       this.muteBehavior,
+      this.muted,
       [...this.formatSpecific.values()].map((event) => [event.command, [...event.data]]),
       this.io,
       this.layers.map((layer) => layer?.key() ?? null),

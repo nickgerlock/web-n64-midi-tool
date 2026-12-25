@@ -4,6 +4,7 @@ import type { SequenceInput, SequenceProgram } from '../sequence-program.ts';
 import type { EadCommandSet } from './command-set.ts';
 import { marioKart64Commands } from './mario-kart-64.ts';
 import { EAD_TICKS_PER_BEAT, EadPlayback, PORT_COUNT, portInput, VARIATION_INPUT } from './playback.ts';
+import { majorasMaskCommands } from './majoras-mask.ts';
 import { ocarinaOfTimeCommands } from './ocarina-of-time.ts';
 import { starFox64Commands } from './star-fox-64.ts';
 import { superMario64Commands } from './super-mario-64.ts';
@@ -35,14 +36,16 @@ export interface EadParams {
  * - `starFox64`: Star Fox 64. It changes the commands that start and stop other channels, and the tempo change. /slop
  * - `ocarinaOfTime`: Ocarina of Time. It has a new layout of the channel commands below 0xC0, random numbers, and /slop
  *   eight ports of the sequence in place of the variation. /slop
+ * - `majorasMask`: Majora's Mask. It adds commands that mute channels and change the value, and delays of 0 do not wait. /slop
  */
-export type EadVersion = 'superMario64' | 'marioKart64' | 'starFox64' | 'ocarinaOfTime';
+export type EadVersion = 'superMario64' | 'marioKart64' | 'starFox64' | 'ocarinaOfTime' | 'majorasMask';
 
 const COMMAND_SETS = {
   superMario64: superMario64Commands,
   marioKart64: marioKart64Commands,
   starFox64: starFox64Commands,
   ocarinaOfTime: ocarinaOfTimeCommands,
+  majorasMask: majorasMaskCommands,
 } as const satisfies Record<EadVersion, EadCommandSet>;
 
 /** All versions, from the oldest. /slop */

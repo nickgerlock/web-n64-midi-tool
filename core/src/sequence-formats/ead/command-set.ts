@@ -41,6 +41,8 @@ export interface EadCommandSet {
   inputs: 'variationOnOff' | 'variationByte' | 'ports';
   /** If true, a note with a delay of 0 sounds for the length of its sample, which the playback does not know. /slop */
   zeroDelayNotesUseSampleLength?: boolean;
+  /** If true, a layer that does not play a note and has a delay of 0 reads its next command (Majora's Mask). /slop */
+  zeroDelayDoesNotWait?: boolean;
 }
 
 /** Gives the same command for `count` command numbers from `first`. /slop */

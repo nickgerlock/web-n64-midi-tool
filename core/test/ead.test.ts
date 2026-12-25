@@ -369,6 +369,45 @@ test('uses layer 0 for the layers 4 to 7 of a channel in the Ocarina of Time com
   assert.equal(result.warnings.length, 1);
 });
 
+test('keeps the value of the sequence script in 8 bits in the Ocarina of Time command set', () => {
+  // Port 4 is -1 (not set). -1 - 255 is 0 in 8 bits, so the branch (F3, if 0) skips the stop of channel 0 (40). /slop
+  const sequence = rendered(
+    {
+      sequence: [0xd3, 0x80, 0xd7, ...u16(0x0001), 0x90, ...u16(channelAddress(0)), 0x84, 0xc8, 0xff, 0xf3, 0x01, 0x40, 0xfd, 0x60, 0xff],
+      channels: [[0xc4, 0xc1, 0, 0x88, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]],
+      layers: [[0x27, 12, 100, 0, 0xff]],
+    },
+    {},
+    { version: 'ocarinaOfTime' },
+  );
+  assert.deepEqual(notes(sequence.tracks[0]!), [[0, 12, 60, 100]]);
+});
+
+test('mutes channels with C3, and does not wait for delays of 0, in the Majora\'s Mask command set', () => {
+  // C3 reads the mask 0x0002 from the table at DATA (index 0): channel 1 is muted. /slop
+  // Channel 0 waits for no time (00), then jumps with C5 to the address in its dynamic table (C2). /slop
+  const sequence = rendered(
+    {
+      sequence: [0xd3, 0x80, 0xd7, ...u16(0x0003), 0xcc, 0, 0xc3, ...u16(DATA), 0x90, ...u16(channelAddress(0)), 0x91, ...u16(channelAddress(1)), 0xfd, 0x60, 0xff],
+      channels: [
+        [0xc4, 0xc1, 0, 0x00, 0xc2, ...u16(DATA + 2), 0xcc, 0, 0xc5, 0xff],
+        [0xc4, 0xc1, 0, 0x88, ...u16(layerAddress(1)), 0xfd, 0x60, 0xff],
+        [0x88, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff],
+      ],
+      layers: [
+        [0xc0, 0, 0x27, 12, 100, 0, 0xff],
+        [0x29, 12, 100, 0, 0xff],
+      ],
+      data: [...u16(0x0002), ...u16(channelAddress(2))],
+    },
+    {},
+    { version: 'majorasMask' },
+  );
+  assert.equal(sequence.tracks.length, 1);
+  assert.equal(sequence.tracks[0]!.name, 'Channel 0, layer 0');
+  assert.deepEqual(notes(sequence.tracks[0]!), [[0, 12, 60, 100]]);
+});
+
 test('finds the oldest version of the command set that knows all commands of the sequences', () => {
   const common = bytes({ sequence: oneChannel(), channels: [[0xc4, 0xc1, 0, 0x90, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]], layers: [[0x27, 12, 100, 0, 0xff]] });
   // E9 (note priority) is only in the Mario Kart 64 command set. /slop

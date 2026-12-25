@@ -42,8 +42,8 @@ The live player can change between the mixes, and the export can have an option 
 ## Later versions of the EAD command set /slop
 
 The EAD interpreter has a command set for each version of the driver (super-mario-64.ts, mario-kart-64.ts, /slop
-star-fox-64.ts, ocarina-of-time.ts). The sequence table finder selects the oldest version that plays all sequences with /slop
-no unknown commands. Majora's Mask uses a later version, which needs its own command set. /slop
+star-fox-64.ts, ocarina-of-time.ts, majoras-mask.ts). The sequence table finder selects the oldest version that plays /slop
+all sequences with no unknown commands. Other EAD games can use versions between these, or after them. /slop
 The European Super Mario 64 is not exactly the Mario Kart 64 version: for example, it has no EF command and it does /slop
 not limit large note velocities. These differences have no effect on the model. Its maximum tempo is also different /slop
 (PAL). /slop
@@ -62,6 +62,7 @@ few values (for example Star Fox 64 sequence 25 tests for 0, 1 and negative valu
 branches after a read of the variation and give only the values that lead to different paths. Then a player can show /slop
 a short list instead of a range. This is near the plan to find inputs by exploring all branches. The same applies to /slop
 the eight ports of Ocarina of Time sequences (for example sequence 62 waits at its start only if port 7 is 2 or more). /slop
+The ambience sequence of Majora's Mask (sequence 1) ends at once if port 0 is not set, and port 5 selects its channels. /slop
 
 ## Legato notes and grouping by instrument /slop
 

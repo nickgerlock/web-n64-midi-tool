@@ -23,7 +23,7 @@ function removeRange<Target>(first: number, end: number): CommandChanges<Target>
 }
 
 /** A channel command that the version does not have, but whose arguments the driver reads (it does nothing). /slop */
-function unknownWithArguments(length: number): Command<Channel> {
+export function unknownWithArguments(length: number): Command<Channel> {
   return (channel, command) => {
     channel.player.unknownCommand('channel', command);
     for (let index = 0; index < length; index++) channel.script.u8();
@@ -31,7 +31,7 @@ function unknownWithArguments(length: number): Command<Channel> {
 }
 
 /** A random value as the driver gives it: the low 16 bits of the random number, or the remainder by `divisor`. /slop */
-function randomValue(player: EadPlayback, divisor: number): number {
+export function randomValue(player: EadPlayback, divisor: number): number {
   const random = player.random32();
   return divisor === 0 ? random & 0xffff : random % divisor;
 }
@@ -54,6 +54,16 @@ const sequence = changeCommands<EadPlayback>(starFox64Commands.sequence, {
   ...flowCommands<EadPlayback>(),
   0xf1: skipU8(),
   0xf0: nothing,
+  // In this version the value of the sequence script has 8 bits (in earlier versions it has 32 bits). /slop
+  0xcc: (player) => {
+    player.value = s8(player.script.u8());
+  },
+  0xc9: (player) => {
+    player.value = s8(player.value & player.script.u8());
+  },
+  0xc8: (player) => {
+    player.value = s8(player.value - player.script.u8());
+  },
   // Frees no channels in this version: the driver only reads the argument. /slop
   0xd6: ({ script }) => {
     script.u16();
@@ -61,9 +71,7 @@ const sequence = changeCommands<EadPlayback>(starFox64Commands.sequence, {
   0xcd: (player) => {
     const table = player.script.u16();
     if (player.value === -1 || player.script.stack.length === 3) return;
-    const address = (table + player.value * 2) & 0xffff;
-    player.checkAddress(address + 1, player.script.owner);
-    player.script.call((player.data[address]! << 8) | player.data[address + 1]!);
+    player.script.call(dataU16(player, table + player.value * 2, player.script.owner));
   },
   0xce: (player) => {
     const divisor = player.script.u8();
@@ -144,12 +152,20 @@ function layerIndex(channel: Channel, command: number): number {
   return 0;
 }
 
-/** Reads a u16 of the sequence data. /slop */
-function dataU16(channel: Channel, address: number): number {
+/** Reads a u16 of the sequence data, for the script of `owner`. /slop */
+export function dataU16(player: EadPlayback, address: number, owner: string): number {
   address &= 0xffff;
-  channel.player.checkAddress(address + 1, channel.script.owner);
-  return (channel.player.data[address]! << 8) | channel.player.data[address + 1]!;
+  player.checkAddress(address + 1, owner);
+  return (player.data[address]! << 8) | player.data[address + 1]!;
 }
+
+/** Sets the 16-bit pointer register to a random value in a range, plus 0x8000 (the high byte gets 0x80 added). /slop */
+export const randomPointer: Command<Channel> = (channel) => {
+  const divisor = channel.script.u16();
+  const add = channel.script.u16();
+  const value = (randomValue(channel.player, divisor) + add) & 0xffff;
+  channel.storedValue = ((((value >> 8) + 0x80) & 0xff) << 8) | (value & 0xff);
+};
 
 const channel = changeCommands<Channel>(starFox64Commands.channel, {
   ...removeRange<Channel>(0x00, 0xc0),
@@ -179,13 +195,13 @@ const channel = changeCommands<Channel>(starFox64Commands.channel, {
   },
   // Commands of the 16-bit pointer register (storedValue). /slop
   0xb2: (channel) => {
-    channel.storedValue = dataU16(channel, channel.script.u16() + channel.value * 2);
+    channel.storedValue = dataU16(channel.player, channel.script.u16() + channel.value * 2, channel.script.owner);
   },
   0xb4: (channel) => {
     channel.dynTable = channel.storedValue;
   },
   0xb5: (channel) => {
-    channel.storedValue = dataU16(channel, channel.dynTable + channel.value * 2);
+    channel.storedValue = dataU16(channel.player, channel.dynTable + channel.value * 2, channel.script.owner);
   },
   0xb6: (channel) => {
     const address = (channel.dynTable + channel.value) & 0xffff;
@@ -201,12 +217,7 @@ const channel = changeCommands<Channel>(starFox64Commands.channel, {
   0xbc: (channel) => {
     channel.storedValue = (channel.storedValue + channel.script.u16()) & 0xffff;
   },
-  0xbd: (channel) => {
-    const divisor = channel.script.u16();
-    const add = channel.script.u16();
-    const value = (randomValue(channel.player, divisor) + add) & 0xffff;
-    channel.storedValue = ((((value >> 8) + 0x80) & 0xff) << 8) | (value & 0xff);
-  },
+  0xbd: randomPointer,
   // Random changes of velocity and gate time. The playback does not change notes at random: it gives the notes /slop
   // as the data has them. /slop
   0xb9: skipU8(),
