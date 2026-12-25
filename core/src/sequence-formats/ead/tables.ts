@@ -12,7 +12,7 @@ import {
   type SequenceTableLocator,
 } from '../../song-finders/sequence-table.ts';
 import type { SongFinder } from '../../song-finders/song-finder.ts';
-import { findEadVersion, type EadParams, type EadVersion } from './ead.ts';
+import { eadVersionName, findEadVersion, type EadParams, type EadVersion } from './ead.ts';
 
 /**
  * The usual first command of an EAD sequence: "mutebhv" (0xD3), which sets what the sequence does when the game mutes /slop
@@ -201,7 +201,7 @@ export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFin
         version = found.version;
         if (found.unknownCommands > 0 || found.errors > 0) {
           warnings.push(
-            `No version of the EAD command set plays all sequences without problems. The finder uses "${version}", which ` +
+            `No version of the EAD command set plays all sequences without problems. The finder uses the ${eadVersionName(version)} version, which ` +
               `has the fewest (${found.unknownCommands} unknown commands, ${found.errors} sequences with errors).`,
           );
         }

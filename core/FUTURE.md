@@ -41,13 +41,20 @@ The live player can change between the mixes, and the export can have an option 
 
 ## Later versions of the EAD command set /slop
 
-The EAD interpreter has two versions of the command set: "sm64" (Super Mario 64, Japan and US) and "mk64" (Mario /slop
-Kart 64, near the European Super Mario 64). The sequence table finder selects the oldest version that plays all /slop
-sequences with no unknown commands. Star Fox 64, Ocarina of Time and Majora's Mask use a later version again (the /slop
-"MML" of the Zelda decompilations), which needs its own command table. /slop
-The European Super Mario 64 is not an exact "mk64": for example, it has no EF command and it does not limit large note /slop
-velocities. These differences have no effect on the model. Its maximum tempo is also different (PAL). /slop
-Star Fox 64, Ocarina of Time and Majora's Mask also keep the sound banks of each sequence in a different table. /slop
+The EAD interpreter has a command set for each version of the driver (super-mario-64.ts, mario-kart-64.ts). The /slop
+sequence table finder selects the oldest version that plays all sequences with no unknown commands. /slop
+Star Fox 64, Ocarina of Time and Majora's Mask use later versions, which need their own command sets. They also keep /slop
+the sound banks of each sequence in a table in the game code, which the finder does not find yet. /slop
+The European Super Mario 64 is not exactly the Mario Kart 64 version: for example, it has no EF command and it does /slop
+not limit large note velocities. These differences have no effect on the model. Its maximum tempo is also different /slop
+(PAL). /slop
+
+## Values of the EAD variation input /slop
+
+In Mario Kart 64 and later versions, the variation input has a range from -128 to 127, but a sequence usually uses only a /slop
+few values (for example Star Fox 64 sequence 25 tests for 0, 1 and negative values). The interpreter can look at the /slop
+branches after a read of the variation and give only the values that lead to different paths. Then a player can show /slop
+a short list instead of a range. This is near the plan to find inputs by exploring all branches. /slop
 
 ## Legato notes and grouping by instrument /slop
 

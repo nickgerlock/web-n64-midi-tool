@@ -158,6 +158,27 @@ test('reads the variation input only where the sequence uses it, and branches on
   assert.deepEqual(notes(variation.tracks[0]!), [[0, 12, 53, 90]]);
 });
 
+test('gives the variation value of the input in later versions, and -1 if the game did not set it', () => {
+  // Get the variation; if it is 0 or more, start channel 0 at its second script. /slop
+  const scripts: Scripts = {
+    sequence: [0xd7, ...u16(0x0001), 0x80, 0xf5, ...u16(0x0e), 0x90, ...u16(channelAddress(0)), 0xfd, 48, 0xff, 0, 0x90, ...u16(channelAddress(1)), 0xfd, 48, 0xff],
+    channels: [
+      [0xc4, 0xc1, 0, 0x90, ...u16(layerAddress(0)), 0xfd, 48, 0xff],
+      [0xc4, 0xc1, 0, 0x90, ...u16(layerAddress(1)), 0xfd, 48, 0xff],
+    ],
+    layers: [
+      [0x20, 12, 90, 0, 0xff],
+      [0x30, 12, 90, 0, 0xff],
+    ],
+  };
+  const params: EadParams = { version: 'marioKart64' };
+  const program = expectSuccess(eadFormat.load(bytes(scripts), params)).value;
+  assert.deepEqual(program.inputs.map(({ id, defaultValue, minimum, maximum }) => [id, defaultValue, minimum, maximum]), [['variation', -1, -128, 127]]);
+  assert.deepEqual(notes(rendered(scripts, {}, params).tracks[0]!), [[0, 12, 53, 90]]);
+  const set = rendered(scripts, { inputChanges: [{ tick: 0, input: 'variation', value: 5 }] }, params);
+  assert.deepEqual(notes(set.tracks[0]!), [[0, 12, 69, 90]]);
+});
+
 test('gives legato notes when the layer connects its notes', () => {
   const sequence = rendered({
     sequence: oneChannel(),
@@ -243,18 +264,18 @@ test('uses a table of the sequence for a dynamic layer start', () => {
   assert.deepEqual(notes(sequence.tracks[0]!), [[0, 12, 69, 90]]);
 });
 
-test('waits for a short delay (6X) in the "mk64" command set, and does not wait in "sm64"', () => {
+test('waits for a short delay (6X) in the Mario Kart 64 command set, and does not wait in Super Mario 64', () => {
   const scripts = {
     sequence: oneChannel(),
     // A short delay of 6 ticks before the layer starts. /slop
     channels: [[0xc4, 0xc1, 0, 0x66, 0x90, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]],
     layers: [[0x27, 12, 100, 0, 0xff]],
   };
-  assert.deepEqual(notes(rendered(scripts, {}, { version: 'mk64' }).tracks[0]!), [[6, 12, 60, 100]]);
-  assert.deepEqual(notes(rendered(scripts, {}, { version: 'sm64' }).tracks[0]!), [[0, 12, 60, 100]]);
+  assert.deepEqual(notes(rendered(scripts, {}, { version: 'marioKart64' }).tracks[0]!), [[6, 12, 60, 100]]);
+  assert.deepEqual(notes(rendered(scripts, {}, { version: 'superMario64' }).tracks[0]!), [[0, 12, 60, 100]]);
 });
 
-test('jumps by an offset with the relative jump of the "mk64" command set', () => {
+test('jumps by an offset with the relative jump of the Mario Kart 64 command set', () => {
   const sequence = rendered(
     {
       sequence: oneChannel(),
@@ -263,12 +284,12 @@ test('jumps by an offset with the relative jump of the "mk64" command set', () =
       layers: [[0x27, 12, 100, 0, 0xff]],
     },
     {},
-    { version: 'mk64' },
+    { version: 'marioKart64' },
   );
   assert.deepEqual(sequence.tracks[0]!.events.find((event) => event.type === 'instrument'), { type: 'instrument', tick: 0, program: 2 });
 });
 
-test('fades the volume over the time that DA sets, in the "mk64" command set', () => {
+test('fades the volume over the time that DA sets, in the Mario Kart 64 command set', () => {
   // DA 0 sets a fade time of 120 audio updates. At tempo 120 (5760), one tick is 10770 / 5760 updates, so the time is /slop
   // 64 ticks. DB 0 then fades to volume 0. /slop
   const sequence = rendered(
@@ -278,7 +299,7 @@ test('fades the volume over the time that DA sets, in the "mk64" command set', (
       layers: [[0x27, 96, 100, 0, 0xff]],
     },
     {},
-    { version: 'mk64' },
+    { version: 'marioKart64' },
   );
   const volumes = sequence.tracks[0]!.events.filter((event) => event.type === 'control' && event.control === 'volume');
   assert.deepEqual(volumes, [
@@ -287,12 +308,28 @@ test('fades the volume over the time that DA sets, in the "mk64" command set', (
   ]);
 });
 
+test('starts another channel with 2X and adds the tempo change of DC, in the Star Fox 64 command set', () => {
+  // Channel 0 starts channel 1 (21 address). DC +10 adds 10 BPM to the tempo of 120. /slop
+  const sequence = rendered(
+    {
+      sequence: [0xd3, 0x80, 0xd7, ...u16(0x0003), 0x90, ...u16(channelAddress(0)), 0xdd, 120, 0xdc, 10, 0xfd, 0x60, 0xff],
+      channels: [[0x21, ...u16(channelAddress(1)), 0xfd, 0x60, 0xff], [0xc4, 0xc1, 0, 0x90, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]],
+      layers: [[0x27, 12, 100, 0, 0xff]],
+    },
+    {},
+    { version: 'starFox64' },
+  );
+  assert.deepEqual(sequence.tempo, [{ tick: 0, beatsPerMinute: 130 }]);
+  assert.equal(sequence.tracks[0]!.name, 'Channel 1, layer 0');
+  assert.deepEqual(notes(sequence.tracks[0]!), [[0, 12, 60, 100]]);
+});
+
 test('finds the oldest version of the command set that knows all commands of the sequences', () => {
   const common = bytes({ sequence: oneChannel(), channels: [[0xc4, 0xc1, 0, 0x90, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]], layers: [[0x27, 12, 100, 0, 0xff]] });
-  // E9 (note priority) is only in "mk64". /slop
+  // E9 (note priority) is only in the Mario Kart 64 command set. /slop
   const later = bytes({ sequence: oneChannel(), channels: [[0xc4, 0xe9, 3, 0xc1, 0, 0x90, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]], layers: [[0x27, 12, 100, 0, 0xff]] });
-  assert.deepEqual(findEadVersion([common]), { version: 'sm64', unknownCommands: 0, errors: 0 });
-  assert.deepEqual(findEadVersion([common, later]), { version: 'mk64', unknownCommands: 0, errors: 0 });
+  assert.deepEqual(findEadVersion([common]), { version: 'superMario64', unknownCommands: 0, errors: 0 });
+  assert.deepEqual(findEadVersion([common, later]), { version: 'marioKart64', unknownCommands: 0, errors: 0 });
 });
 
 test('fails when a script jumps outside the sequence', () => {
