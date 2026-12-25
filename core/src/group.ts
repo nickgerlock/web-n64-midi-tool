@@ -56,7 +56,17 @@ const ECHO_MIN_NOTES = 8;
 const ECHO_MIN_SHARE = 0.3;
 
 type StateKind = ControlName | 'pitchBend';
-const STATE_KINDS: readonly StateKind[] = ['volume', 'pan', 'expression', 'reverb', 'chorus', 'modulation', 'pitchBend'];
+const STATE_KINDS: readonly StateKind[] = [
+  'volume',
+  'pan',
+  'expression',
+  'reverb',
+  'chorus',
+  'modulation',
+  'vibratoRate',
+  'vibratoDelay',
+  'pitchBend',
+];
 
 /** A change of a control, or of the pitch bend. A pitch bend value is in semitones. /slop */
 interface Change {

@@ -46,6 +46,20 @@ export interface NoteEvent {
   pan?: number;
   /** The volume of this note only (0 to 127). If you do not set it, the note uses the volume of the track. /slop */
   volume?: number;
+  /**
+   * True if the note continues the previous note of the track without a new attack: only the pitch changes. /slop
+   * The previous note must end where this note starts. /slop
+   */
+  legato?: boolean;
+  /** If set, the pitch starts at `fromKey` and moves to `key` in `length` ticks (portamento). /slop */
+  glide?: Glide;
+}
+
+export interface Glide {
+  /** The MIDI note number where the pitch starts. /slop */
+  fromKey: number;
+  /** The number of ticks that the pitch takes to get to the key of the note. /slop */
+  length: number;
 }
 
 /** A change of instrument. /slop */
@@ -68,9 +82,11 @@ export interface InstrumentEvent {
  *   example a track volume and a channel volume. /slop
  * - `reverb`: the quantity of reverb effect. /slop
  * - `chorus`: the quantity of chorus effect. /slop
- * - `modulation`: the quantity of vibrato. /slop
+ * - `modulation`: the quantity (depth) of vibrato. /slop
+ * - `vibratoRate`: the speed of vibrato (64 is the default speed of the instrument). /slop
+ * - `vibratoDelay`: the time before vibrato starts in a note (64 is the default time of the instrument). /slop
  */
-export type ControlName = 'volume' | 'pan' | 'expression' | 'reverb' | 'chorus' | 'modulation';
+export type ControlName = 'volume' | 'pan' | 'expression' | 'reverb' | 'chorus' | 'modulation' | 'vibratoRate' | 'vibratoDelay';
 
 /** The value of a control before the first change on its track. These are the General MIDI start values. /slop */
 export const CONTROL_DEFAULTS = {
@@ -80,6 +96,8 @@ export const CONTROL_DEFAULTS = {
   reverb: 40,
   chorus: 0,
   modulation: 0,
+  vibratoRate: 64,
+  vibratoDelay: 64,
 } as const satisfies Record<ControlName, number>;
 
 /** The pitch bend range of a track that does not set one, in semitones. /slop */

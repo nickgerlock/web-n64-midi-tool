@@ -10,6 +10,9 @@ const CONTROLLER_NUMBERS = {
   reverb: 91,
   chorus: 93,
   modulation: 1,
+  // The General MIDI 2 sound controllers for vibrato rate and vibrato delay. /slop
+  vibratoRate: 76,
+  vibratoDelay: 78,
 } as const satisfies Record<ControlName, number>;
 
 const DEFAULT_BEATS_PER_MINUTE = 120;
@@ -18,8 +21,15 @@ const MAX_TICKS_PER_BEAT = 0x7fff;
 /** A tempo or pitch bend ramp has this number of steps in each beat. /slop */
 const RAMP_STEPS_PER_BEAT = 32;
 
-/** The order of events that have the same tick: note-offs first, then restored values, then all other events. /slop */
-const EVENT_PRIORITY = { noteOff: 0, restore: 1, normal: 2 } as const satisfies Record<string, number>;
+/**
+ * The order of events that have the same tick: the track name first, then note-offs, then restored values, then pitch bend and legato /slop
+ * changes (they must come before the notes that they change), then all other events. Last, the note-offs of notes that /slop
+ * a legato note continues: a synth connects the two notes only if the second note starts before the first note stops. /slop
+ */
+const EVENT_PRIORITY = { trackName: 0, noteOff: 1, restore: 2, setup: 3, normal: 4, legatoNoteOff: 5 } as const satisfies Record<string, number>;
+
+/** The MIDI controller for legato (a footswitch): when it is on, a synth connects the notes that overlap. /slop */
+const LEGATO_CONTROLLER = 68;
 
 interface MidiEvent {
   tick: number;
@@ -127,8 +137,8 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
     return result;
   };
 
-  if (track.name) events.add(0, metaEvent(0x03, [...new TextEncoder().encode(track.name)]));
-  writePitchBendRange(events, channel, clamp(track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE, 0, 127, 'pitch bend range'));
+  if (track.name) events.add(0, metaEvent(0x03, [...new TextEncoder().encode(track.name)]), EVENT_PRIORITY.trackName);
+  const bendRange = clamp(track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE, 0, 127, 'pitch bend range');
 
   const sorted = [...track.events].sort((a, b) => a.tick - b.tick);
   const cutoffs = nextTicksOfSameKind(sorted);
@@ -137,7 +147,11 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
   const history: Record<'pan' | 'volume', { tick: number; value: number }[]> = { pan: [], volume: [] };
   const restores: { tick: number; control: 'pan' | 'volume' }[] = [];
   const sounding: { end: number; pan: number; volume: number }[] = [];
+  const bendPoints: { tick: number; semitones: number }[] = [];
+  const notes = sorted.filter((event): event is NoteEvent => event.type === 'note' && noteEnds.has(event));
+  const legatoStarts = new Map(notes.filter((note) => note.legato).map((note) => [note.tick, note.key]));
   let bend = 0;
+  let legato = false;
 
   sorted.forEach((event, eventIndex) => {
     const cutoff = cutoffs[eventIndex] ?? Infinity;
@@ -157,8 +171,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
         const to = Math.min(1, Math.max(-1, event.amount));
         if (to !== event.amount) warn('some pitch bend amounts were not from -1 to 1, so the writer changed them to the nearest valid value.');
         for (const point of rampPoints(event.tick, event.rampLength, cutoff, bend, to, context.rampStep, (v) => v)) {
-          const value = Math.round(((point.value + 1) / 2) * 0x3fff);
-          events.add(point.tick, [0xe0 | channel, value & 0x7f, value >>> 7]);
+          bendPoints.push({ tick: point.tick, semitones: point.value * bendRange });
         }
         bend = to;
         break;
@@ -186,8 +199,14 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
           warn('some notes with a different pan or volume play at the same time. MIDI cannot do this on one channel, so they use the same pan and volume.');
         }
         sounding.splice(0, sounding.length, ...stillSounding, { end, pan, volume });
+        if (Boolean(event.legato) !== legato) {
+          legato = !legato;
+          events.add(event.tick, [0xb0 | channel, LEGATO_CONTROLLER, legato ? 127 : 0], EVENT_PRIORITY.setup);
+        }
         events.add(event.tick, [0x90 | channel, event.key, clamp(event.velocity, 1, 127, 'velocity')]);
-        events.add(end, [0x80 | channel, event.key, 0x40], EVENT_PRIORITY.noteOff);
+        // If a legato note on a different key starts where this note stops, this note must stop after it starts. /slop
+        const continued = legatoStarts.has(end) && legatoStarts.get(end) !== event.key;
+        events.add(end, [0x80 | channel, event.key, 0x40], continued ? EVENT_PRIORITY.legatoNoteOff : EVENT_PRIORITY.noteOff);
         break;
       }
       case 'formatSpecific':
@@ -199,7 +218,67 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
     const value = valueAt(history[restore.control], restore.tick) ?? CONTROL_DEFAULTS[restore.control];
     events.add(restore.tick, [0xb0 | channel, CONTROLLER_NUMBERS[restore.control], value], EVENT_PRIORITY.restore);
   }
+  writePitchBends(events, channel, bendRange, bendPoints, glideBends(notes, context.rampStep), warn);
   return events;
+}
+
+/**
+ * The pitch bend of the glides of the notes, in semitones from the pitch of the track. /slop
+ * A glide starts at the distance from `fromKey` to the key and goes to 0 in a straight line. It stops early when the /slop
+ * next note of the track starts. /slop
+ */
+function glideBends(notes: NoteEvent[], step: number): { tick: number; semitones: number }[] {
+  const points: { tick: number; semitones: number }[] = [];
+  notes.forEach((note, index) => {
+    const next = notes.slice(index + 1).find((later) => later.tick > note.tick);
+    const stop = next?.tick ?? Infinity;
+    if (!note.glide) {
+      if (points.length > 0) points.push({ tick: note.tick, semitones: 0 });
+      return;
+    }
+    const { fromKey, length } = note.glide;
+    for (const point of rampPoints(note.tick, length, stop, fromKey - note.key, 0, step, (v) => v)) {
+      points.push({ tick: point.tick, semitones: point.value });
+    }
+  });
+  return points;
+}
+
+/**
+ * Writes the pitch bend of a track: the pitch bend events of the track and the glides of its notes, added together. /slop
+ * If the sum goes past the pitch bend range of the track, the writer uses a larger range. /slop
+ */
+function writePitchBends(
+  events: EventList,
+  channel: number,
+  trackRange: number,
+  trackPoints: { tick: number; semitones: number }[],
+  glidePoints: { tick: number; semitones: number }[],
+  warn: (message: string) => void,
+): void {
+  const ticks = [...new Set([...trackPoints, ...glidePoints].map((point) => point.tick))].sort((a, b) => a - b);
+  const totals: { tick: number; semitones: number }[] = [];
+  let trackIndex = -1;
+  let glideIndex = -1;
+  for (const tick of ticks) {
+    while (trackIndex + 1 < trackPoints.length && trackPoints[trackIndex + 1]!.tick <= tick) trackIndex++;
+    while (glideIndex + 1 < glidePoints.length && glidePoints[glideIndex + 1]!.tick <= tick) glideIndex++;
+    const semitones = (trackPoints[trackIndex]?.semitones ?? 0) + (glidePoints[glideIndex]?.semitones ?? 0);
+    if (semitones !== (totals.at(-1)?.semitones ?? 0)) totals.push({ tick, semitones });
+  }
+
+  const needed = Math.ceil(Math.max(0, ...totals.map((point) => Math.abs(point.semitones))) - 1e-9);
+  let range = Math.max(trackRange, needed);
+  if (range > 127) {
+    warn('some glides are larger than 127 semitones, so the writer made them smaller.');
+    range = 127;
+  }
+  writePitchBendRange(events, channel, range);
+  for (const point of totals) {
+    const amount = range === 0 ? 0 : Math.min(1, Math.max(-1, point.semitones / range));
+    const value = Math.round(((amount + 1) / 2) * 0x3fff);
+    events.add(point.tick, [0xe0 | channel, value & 0x7f, value >>> 7], EVENT_PRIORITY.setup);
+  }
 }
 
 /**
@@ -314,7 +393,7 @@ function valueAt(changes: { tick: number; value: number }[], tick: number): numb
 /** Sets the pitch bend range of a channel with RPN 0, then deselects the RPN. /slop */
 function writePitchBendRange(events: EventList, channel: number, semitones: number): void {
   for (const [controller, value] of [[101, 0], [100, 0], [6, semitones], [38, 0], [101, 127], [100, 127]] as const) {
-    events.add(0, [0xb0 | channel, controller, value]);
+    events.add(0, [0xb0 | channel, controller, value], EVENT_PRIORITY.setup);
   }
 }
 

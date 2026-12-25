@@ -157,6 +157,64 @@ test('writes pitch bends as 14-bit values', () => {
   assert.deepEqual(musicEvents(midi.tracks[1]!).map((e) => (e as { value: number }).value), [0, 8192, 16383]);
 });
 
+test('writes a glide as a pitch bend ramp before the note', () => {
+  const ticksPerBeat = 32;
+  const glide = note(0, 64, 62, { glide: { fromKey: 60, length: 4 } });
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([glide], { pitchBendRange: 2 })], { ticksPerBeat }))).value);
+  assert.deepEqual(
+    musicEvents(midi.tracks[1]!).slice(0, 6),
+    [
+      { tick: 0, kind: 'pitchBend', channel: 0, value: 0 },
+      { tick: 0, kind: 'noteOn', channel: 0, key: 62, velocity: 100 },
+      { tick: 1, kind: 'pitchBend', channel: 0, value: 2048 },
+      { tick: 2, kind: 'pitchBend', channel: 0, value: 4096 },
+      { tick: 3, kind: 'pitchBend', channel: 0, value: 6144 },
+      { tick: 4, kind: 'pitchBend', channel: 0, value: 8192 },
+    ],
+  );
+});
+
+test('adds a glide to the pitch bend of the track', () => {
+  const events: SequenceEvent[] = [{ type: 'pitchBend', tick: 0, amount: 0.5 }, note(10, 100, 60, { glide: { fromKey: 61, length: 1 } })];
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(events, { pitchBendRange: 2 })], { ticksPerBeat: 1 }))).value);
+  const bends = musicEvents(midi.tracks[1]!).filter((event) => event.kind === 'pitchBend');
+  // The track bends 1 semitone; the glide adds 1 semitone, and then goes back to 0. /slop
+  assert.deepEqual(bends.map((event) => [event.tick, (event as { value: number }).value]), [[0, 12287], [10, 16383], [11, 12287]]);
+});
+
+test('uses a larger pitch bend range if a glide needs it', () => {
+  const glide = note(0, 100, 72, { glide: { fromKey: 60, length: 10 } });
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track([glide], { pitchBendRange: 2 })]))).value);
+  const range = midi.tracks[1]!.find((event) => event.kind === 'control' && event.controller === 6);
+  assert.deepEqual(range, { tick: 0, kind: 'control', channel: 0, controller: 6, value: 12 });
+  assert.deepEqual(musicEvents(midi.tracks[1]!)[0], { tick: 0, kind: 'pitchBend', channel: 0, value: 0 });
+});
+
+test('stops a glide when the next note starts', () => {
+  const events = [note(0, 10, 62, { glide: { fromKey: 60, length: 100 } }), note(10, 10, 64)];
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(events, { pitchBendRange: 2 })], { ticksPerBeat: 1 }))).value);
+  const bends = musicEvents(midi.tracks[1]!).filter((event) => event.kind === 'pitchBend');
+  assert.deepEqual(bends.at(-1), { tick: 10, kind: 'pitchBend', channel: 0, value: 8192 });
+});
+
+test('writes legato notes with the legato controller, and starts each one before the previous note stops', () => {
+  const events = [note(0, 10, 60), note(10, 10, 62, { legato: true }), note(20, 10, 64)];
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(events)]))).value);
+  assert.deepEqual(
+    musicEvents(midi.tracks[1]!).map((event) => [event.tick, event.kind, 'key' in event ? event.key : (event as { value: number }).value]),
+    [
+      [0, 'noteOn', 60],
+      [10, 'control', 127],
+      [10, 'noteOn', 62],
+      [10, 'noteOff', 60],
+      [20, 'noteOff', 62],
+      [20, 'control', 0],
+      [20, 'noteOn', 64],
+      [30, 'noteOff', 64],
+    ],
+  );
+});
+
 test('writes controls with their MIDI controller numbers', () => {
   const names = ['volume', 'pan', 'expression', 'reverb', 'chorus', 'modulation'] as const;
   const controls = names.map((control, i): SequenceEvent => ({ type: 'control', tick: i, control, value: 50 }));
