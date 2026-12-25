@@ -77,13 +77,13 @@ test('gives the banks of each sequence from the table of bank sets, with the def
   assert.deepEqual(found.warnings, []);
   assert.deepEqual(
     found.value.slice(0, 2).map((song) => song.sequences[0]!.params),
-    [{ banks: [5, 7] }, { banks: [2] }],
+    [{ version: 'sm64', banks: [5, 7] }, { version: 'sm64', banks: [2] }],
   );
 });
 
 test('gives no banks and a warning when the ROM has no table of bank sets', () => {
   const found = expectSuccess(eadSequenceTable().find(seqFileRom(), format));
-  assert.deepEqual(found.value[0]!.sequences[0]!.params, {});
+  assert.deepEqual(found.value[0]!.sequences[0]!.params, { version: 'sm64' });
   assert.equal(found.warnings.length, 1);
 });
 

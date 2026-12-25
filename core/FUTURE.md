@@ -41,11 +41,12 @@ The live player can change between the mixes, and the export can have an option 
 
 ## Later versions of the EAD command set /slop
 
-The EAD interpreter plays the command set of Super Mario 64 (US). Later versions of the driver changed some commands. /slop
-Mario Kart 64 uses a version that is near the European version of Super Mario 64: it has the command E9 (note /slop
-priority, 1 argument), and the European version also changes F0 to F4, 6X and EB. Star Fox 64, Ocarina of Time and /slop
-Majora's Mask use a later version again (the "MML" of the Zelda decompilations). /slop
-Each version needs its command table, and the sequence table finder must select the version. /slop
+The EAD interpreter has two versions of the command set: "sm64" (Super Mario 64, Japan and US) and "mk64" (Mario /slop
+Kart 64, near the European Super Mario 64). The sequence table finder selects the oldest version that plays all /slop
+sequences with no unknown commands. Star Fox 64, Ocarina of Time and Majora's Mask use a later version again (the /slop
+"MML" of the Zelda decompilations), which needs its own command table. /slop
+The European Super Mario 64 is not an exact "mk64": for example, it has no EF command and it does not limit large note /slop
+velocities. These differences have no effect on the model. Its maximum tempo is also different (PAL). /slop
 Star Fox 64, Ocarina of Time and Majora's Mask also keep the sound banks of each sequence in a different table. /slop
 
 ## Legato notes and grouping by instrument /slop

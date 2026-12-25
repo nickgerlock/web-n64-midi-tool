@@ -12,7 +12,7 @@ import {
   type SequenceTableLocator,
 } from '../../song-finders/sequence-table.ts';
 import type { SongFinder } from '../../song-finders/song-finder.ts';
-import type { EadParams } from './ead.ts';
+import { findEadVersion, type EadParams, type EadVersion } from './ead.ts';
 
 /**
  * The usual first command of an EAD sequence: "mutebhv" (0xD3), which sets what the sequence does when the game mutes /slop
@@ -177,11 +177,14 @@ export interface EadSequenceTableOptions {
   locate?: SequenceTableLocator;
   /** Also give sequence 0, which has the sound effects of the game, not music. The default is false. /slop */
   includeSoundEffects?: boolean;
+  /** The version of the command set. If you do not set it, the finder finds it from the sequences (findEadVersion). /slop */
+  version?: EadVersion;
 }
 
 /**
  * Finds the songs of an EAD game from its sequence table. /slop
  * For a seqFile table, it also reads the sound banks of each sequence from the table of bank sets after the sequences. /slop
+ * It finds the version of the command set from all sequences of the table, also the sound effects. /slop
  */
 export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFinder<EadParams> {
   return sequenceTable({
@@ -189,7 +192,24 @@ export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFin
     params(table) {
       const bankSets = table.location.layout === seqFileLayout ? findBankSets(table) : undefined;
       const warnings = bankSets ? [] : ['The sound banks of the sequences are not known, so the instruments have no bank numbers.'];
-      return success((entry) => (bankSets?.[entry.index] ? { banks: bankSets[entry.index] } : {}), warnings);
+      let version = options.version;
+      if (!version) {
+        const sequences = table.entries
+          .filter((entry) => entry.aliasOf === undefined && entry.length)
+          .map((entry) => table.rom.bytes.subarray(entry.offset, entry.offset + entry.length!));
+        const found = findEadVersion(sequences);
+        version = found.version;
+        if (found.unknownCommands > 0 || found.errors > 0) {
+          warnings.push(
+            `No version of the EAD command set plays all sequences without problems. The finder uses "${version}", which ` +
+              `has the fewest (${found.unknownCommands} unknown commands, ${found.errors} sequences with errors).`,
+          );
+        }
+      }
+      return success(
+        (entry) => ({ version: version!, ...(bankSets?.[entry.index] && { banks: bankSets[entry.index] }) }),
+        warnings,
+      );
     },
     skip: (entry) => entry.index === 0 && !options.includeSoundEffects,
   });

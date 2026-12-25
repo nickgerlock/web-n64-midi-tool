@@ -13,9 +13,9 @@ import type {
 /**
  * The music sequences of the EAD sound driver (Music Macro Language). /slop
  *
- * This file plays the command set of the driver in Super Mario 64 (US). The data is a program: a sequence script /slop
- * starts up to 16 channel scripts, and each channel script starts up to 4 layer scripts, which play the notes. /slop
- * The playback runs the scripts tick by tick, as the game does. /slop
+ * The data is a program: a sequence script starts up to 16 channel scripts, and each channel script starts up to 4 /slop
+ * layer scripts, which play the notes. The playback runs the scripts tick by tick, as the game does. /slop
+ * The driver changed between games, so the playback has a version of the command set (EadVersion). /slop
  */
 export interface EadParams {
   /**
@@ -23,7 +23,27 @@ export interface EadParams {
    * bank n. If you do not set this, the instruments have no bank number. /slop
    */
   banks?: readonly number[];
+  /** The version of the command set. The default is "sm64". /slop */
+  version?: EadVersion;
 }
+
+/**
+ * The versions of the command set, from the oldest: /slop
+ * - `sm64`: the driver of Super Mario 64 (Japan and US). /slop
+ * - `mk64`: the driver of Mario Kart 64. The European Super Mario 64 has almost the same driver. It changes the /slop
+ *   meaning of some commands of `sm64` (for example 6X is a short delay, not a note priority) and adds others. /slop
+ */
+export type EadVersion = 'sm64' | 'mk64';
+
+/** All versions, from the oldest. /slop */
+export const EAD_VERSIONS: readonly EadVersion[] = ['sm64', 'mk64'];
+
+/**
+ * The driver runs at most one tick for each audio update, so the tempo has a maximum (in BPM × 48). It is the number /slop
+ * of audio updates in a minute, divided by 60. Super Mario 64 has 4 updates in each frame, Mario Kart 64 has 3. /slop
+ * These are the values for NTSC (60 frames each second). /slop
+ */
+const MAX_TEMPO = { sm64: 14360, mk64: 10770 } as const satisfies Record<EadVersion, number>;
 
 export const EAD_TICKS_PER_BEAT = 48;
 
@@ -36,13 +56,13 @@ export const EAD_PITCH_BEND_RANGE = 12;
 /** The instrument number that selects the drums of the bank. /slop */
 const DRUM_INSTRUMENT = 0x7f;
 
-/** The driver runs at most one tick for each audio update, so the tempo has this maximum (in BPM × 48). /slop */
-const MAX_TEMPO = 14360;
-
 /** The scripts must wait before they run this number of commands in one tick. /slop */
 const MAX_COMMANDS_PER_TICK = 10_000;
 
 const MAX_STACK_DEPTH = 4;
+
+/** The fade modes of the sequence volume in later versions (the "state" of the sequence player in the decompilations). /slop */
+const FADE_MODE = { normal: 0, fadeOut: 1, fadeToStop: 2 } as const satisfies Record<string, number>;
 
 const DEFAULT_SHORT_NOTE_VELOCITIES = [12, 25, 38, 51, 57, 64, 71, 76, 83, 89, 96, 102, 109, 115, 121, 127] as const;
 const DEFAULT_SHORT_NOTE_DURATIONS = [229, 203, 177, 151, 139, 126, 113, 100, 87, 74, 61, 48, 36, 23, 10, 0] as const;
@@ -69,6 +89,47 @@ export const eadFormat: ProgramSequenceFormat<EadParams> = {
     return success(program);
   },
 };
+
+/** The number of ticks that findEadVersion plays of each sequence: 500 beats. /slop */
+const VERSION_TEST_TICKS = 500 * EAD_TICKS_PER_BEAT;
+
+export interface FoundEadVersion {
+  version: EadVersion;
+  /** The number of commands that the version does not have, in all sequences. 0 if the version knows all commands. /slop */
+  unknownCommands: number;
+  /** The number of sequences that stopped with an error in the data. /slop */
+  errors: number;
+}
+
+/**
+ * Finds the version of the command set of a game from its sequences. /slop
+ * Each later version gives new meanings to some commands, so data of an older version often plays without errors in a /slop
+ * later version. But data of a later version usually has commands that an older version does not have. Thus the /slop
+ * function gives the oldest version that plays all sequences with no unknown commands and no errors. If no version /slop
+ * does, it gives the version with the fewest problems. /slop
+ * The function plays at most 500 beats of each sequence, with the default inputs. /slop
+ */
+export function findEadVersion(sequences: readonly Uint8Array[]): FoundEadVersion {
+  let best: FoundEadVersion | undefined;
+  for (const version of EAD_VERSIONS) {
+    const found: FoundEadVersion = { version, unknownCommands: 0, errors: 0 };
+    for (const data of sequences) {
+      if (data.length === 0) continue;
+      const playback = new EadPlayback(data, { version }, { input: () => 0, random: () => 0 });
+      for (let tick = 0; tick < VERSION_TEST_TICKS; tick++) {
+        const played = playback.step();
+        if (played.error !== undefined) found.errors++;
+        if (played.finished) break;
+      }
+      found.unknownCommands += playback.unknownCommands;
+      // A version with a problem cannot be the result if a later version has none. /slop
+      if (found.unknownCommands > 0 || found.errors > 0) break;
+    }
+    if (found.unknownCommands === 0 && found.errors === 0) return found;
+    if (!best || found.unknownCommands + found.errors < best.unknownCommands + best.errors) best = found;
+  }
+  return best!;
+}
 
 /** An error in the data. The playback stops when it occurs. /slop */
 class ScriptError extends Error {}
@@ -122,6 +183,11 @@ class ScriptState {
   jump(target: number): void {
     this.player.checkAddress(target, this.owner);
     this.pc = target;
+  }
+
+  /** Jumps by an offset from the position after the command. /slop */
+  jumpRelative(offset: number): void {
+    this.jump(this.pc + offset);
   }
 
   call(target: number): void {
@@ -286,6 +352,22 @@ class Layer {
         case 0xfb:
           script.jump(script.u16());
           break;
+        case 0xf4:
+          if (player.version === 'sm64') player.unknownCommand('layer', command);
+          else script.jumpRelative(s8(script.u8()));
+          break;
+        case 0xcb:
+          // An envelope (s16 address) and a release rate. The model does not keep envelopes of layers. /slop
+          if (player.version === 'sm64') player.unknownCommand('layer', command);
+          else {
+            script.u16();
+            script.u8();
+          }
+          break;
+        case 0xcc:
+          // "Ignore the pan of the drum." The model does not use drum pans. /slop
+          if (player.version === 'sm64') player.unknownCommand('layer', command);
+          break;
         case 0xc1:
           this.velocity = script.u8();
           break;
@@ -307,8 +389,9 @@ class Layer {
           this.shortNoteDefaultPlayPercentage = script.compressedU16();
           break;
         case 0xc6: {
+          // In `sm64`, a layer cannot select drums or synthetic waves. /slop
           const instrument = script.u8();
-          if (instrument < DRUM_INSTRUMENT) this.instrument = instrument;
+          if (instrument < DRUM_INSTRUMENT || player.version !== 'sm64') this.instrument = instrument;
           break;
         }
         case 0xc7: {
@@ -326,7 +409,7 @@ class Layer {
         default:
           if ((command & 0xf0) === 0xd0) this.velocity = player.shortNoteVelocity(command & 0xf);
           else if ((command & 0xf0) === 0xe0) this.noteDuration = player.shortNoteDuration(command & 0xf);
-          else player.warn(`The layer command ${hex(command)} is not known, so the playback did nothing for it.`);
+          else player.unknownCommand('layer', command);
       }
     }
 
@@ -376,13 +459,16 @@ class Layer {
 
     this.delay = length;
     this.duration = Math.floor((this.noteDuration * length) / 256);
-    if (!channel.hasInstrument) {
+    if (player.version === 'sm64' && !channel.hasInstrument) {
       this.released = true;
       return;
     }
+    // Later versions use the instrument of the layer if it has one. With no instrument, they start no note and do not /slop
+    // release the note of the layer. /slop
+    if (player.version !== 'sm64' && this.instrument === null && !channel.hasInstrument) return;
 
     const pitch = command - kind;
-    const drums = channel.instrument === DRUM_INSTRUMENT;
+    const drums = (this.instrument ?? channel.instrument) === DRUM_INSTRUMENT;
     let semitone: number;
     let glide: Glide | undefined;
     if (drums) {
@@ -436,6 +522,9 @@ class Layer {
     if (mode === 1 || mode === 3 || mode === 5) {
       from = target;
       to = semitone;
+    } else if (player.version !== 'sm64') {
+      // In later versions, the other modes give no glide: the start and the end of the glide are the same. /slop
+      return { semitone };
     } else if (mode === 2 || mode === 4) {
       from = semitone;
       to = target;
@@ -445,7 +534,7 @@ class Layer {
     }
     if (mode === 5) this.portamento.target = semitone;
     // The game moves the pitch in audio updates. These are the same times in ticks. /slop
-    const ticks = special ? (this.delay * time) / 256 : (time * player.tempo) / MAX_TEMPO;
+    const ticks = special ? (this.delay * time) / 256 : (time * player.tempo) / player.maxTempo;
     if (from === to) return { semitone: to };
     return { semitone: to, glide: { fromKey: from + EAD_KEY_OFFSET, length: Math.max(1, Math.round(ticks)) } };
   }
@@ -604,12 +693,12 @@ class Channel extends ChannelSettings {
         this.delay = script.compressedU16();
         return;
       }
-      if (command === 0xf3) {
+      if (command === (this.player.version === 'sm64' ? 0xf3 : 0xea)) {
         this.stopScript = true;
         return;
       }
       if (command > 0xc0) this.runHighCommand(command);
-      else this.runLowCommand(command);
+      else if (this.runLowCommand(command)) return;
     }
   }
 
@@ -641,9 +730,11 @@ class Channel extends ChannelSettings {
         break;
       }
       case 0xf2:
-        script.u8();
-        break;
+      case 0xf3:
+      case 0xf4:
       case 0xf1:
+      case 0xf0:
+        this.runNoteReservationOrRelativeJump(command);
         break;
       case 0xc2:
         this.dynTable = script.u16();
@@ -722,6 +813,10 @@ class Channel extends ChannelSettings {
         player.channelChanged(this);
         break;
       case 0xd6:
+        // "Updates per frame", which has no effect. Later versions do not have it. /slop
+        if (player.version === 'sm64') script.u8();
+        else player.unknownCommand('channel', command);
+        break;
       case 0xd0:
       case 0xd1:
         script.u8();
@@ -770,18 +865,92 @@ class Channel extends ChannelSettings {
         }
         break;
       default:
-        player.warn(`The channel command ${hex(command)} is not known, so the playback did nothing for it.`);
+        if (player.version === 'sm64' || !this.runLaterCommand(command)) player.unknownCommand('channel', command);
     }
   }
 
-  private runLowCommand(command: number): void {
+  /** The commands F0 to F4: in `sm64`, F2 and F1 reserve notes; in later versions, F1 and F0 do, and F2 to F4 jump. /slop */
+  private runNoteReservationOrRelativeJump(command: number): void {
+    const script = this.script;
+    if (this.player.version === 'sm64') {
+      if (command === 0xf2) script.u8();
+      else if (command !== 0xf1) this.player.unknownCommand('channel', command);
+      return;
+    }
+    if (command === 0xf1) script.u8();
+    if (command < 0xf2) return;
+    const offset = s8(script.u8());
+    if (command === 0xf3 && this.value !== 0) return;
+    if (command === 0xf2 && this.value >= 0) return;
+    script.jumpRelative(offset);
+  }
+
+  /** The channel commands that only later versions have. Gives false for a command that is not one of them. /slop */
+  private runLaterCommand(command: number): boolean {
+    const player = this.player;
+    const script = this.script;
+    switch (command) {
+      case 0xe9:
+      case 0xe5:
+      case 0xe6:
+        // Note priority, reverb index and sample book: they have no effect on the model. /slop
+        script.u8();
+        return true;
+      case 0xef:
+        // This command has no effect. /slop
+        script.u16();
+        script.u8();
+        return true;
+      case 0xe7: {
+        // Eight settings from the data at an address. /slop
+        const address = script.u16();
+        player.checkAddress(address + 7, script.owner);
+        this.setParams(player.data.subarray(address, address + 8));
+        return true;
+      }
+      case 0xe8: {
+        const values = Array.from({ length: 8 }, () => script.u8());
+        this.setParams(values);
+        return true;
+      }
+      case 0xeb: {
+        const bank = player.bank(script.u8());
+        if (bank !== undefined) this.bank = bank;
+        this.setInstrument(script.u8());
+        return true;
+      }
+      case 0xec:
+        this.vibratoExtent = 0;
+        this.vibratoRate = 0;
+        this.freqScale = 1;
+        player.channelChanged(this);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** Sets mute behavior, note allocation, priority, transposition, pan, pan weight, reverb and reverb index. /slop */
+  private setParams(values: ArrayLike<number>): void {
+    this.muteBehavior = values[0]!;
+    this.transposition = s8(values[3]!);
+    this.pan = values[4]! / 128;
+    this.panChannelWeight = values[5]! / 128;
+    this.reverb = values[6]!;
+    this.player.channelChanged(this);
+  }
+
+  /** Runs a command from 0x00 to 0xC0. Gives true if the script must stop for this tick. /slop */
+  private runLowCommand(command: number): boolean {
     const player = this.player;
     const script = this.script;
     const low = command & 0xf;
     switch (command & 0xf0) {
       case 0x00: {
-        const layer = this.layers[low & 3];
-        if (low < 4 && layer) this.value = layer.finished ? 1 : 0;
+        const layer = low < 4 ? this.layers[low] : null;
+        // Later versions give -1 if the layer does not exist. /slop
+        if (layer) this.value = layer.finished ? 1 : 0;
+        else if (player.version !== 'sm64') this.value = -1;
         break;
       }
       case 0x70:
@@ -808,6 +977,11 @@ class Channel extends ChannelSettings {
         if (this.value !== -1 && low < 4) this.setLayer(low, this.dynTableEntry(this.value));
         break;
       case 0x60:
+        // `sm64`: the note priority, which has no effect on the model. Later versions: a short delay. /slop
+        if (player.version !== 'sm64') {
+          this.delay = low;
+          return true;
+        }
         break;
       case 0x10:
         player.channels[low]!.enable(script.u16());
@@ -826,6 +1000,7 @@ class Channel extends ChannelSettings {
         break;
       }
     }
+    return false;
   }
 
   private setInstrument(instrument: number): void {
@@ -898,6 +1073,18 @@ class EadPlayback implements SequencePlayback {
   private value = 0;
   private variation: number | null = null;
   private fadeVolume = 1;
+  private fadeVolumeScale = 1;
+  private fadeMode: number = FADE_MODE.normal;
+  /** The number of audio updates that a volume change takes (later versions). /slop */
+  private fadeTime = 0;
+  /** The tick where a fade to stop ends the sequence. /slop */
+  private stopTick: number | null = null;
+  /** If set, the volume changes that the playback sends now are ramps of this number of ticks. /slop */
+  private volumeRamp: number | undefined;
+  /** The number of commands that the version does not have, which the playback read. /slop */
+  unknownCommands = 0;
+  readonly version: EadVersion;
+  readonly maxTempo: number;
   private shortNoteVelocities = -1;
   private shortNoteDurations = -1;
   private readonly writes = new Map<number, number>();
@@ -912,6 +1099,8 @@ class EadPlayback implements SequencePlayback {
   constructor(data: Uint8Array, params: EadParams, environment: SequenceEnvironment) {
     this.params = params;
     this.environment = environment;
+    this.version = params.version ?? 'sm64';
+    this.maxTempo = MAX_TEMPO[this.version];
     this.data = data.slice();
     this.script = new ScriptState(this, 'sequence');
     this.channels = Array.from({ length: 16 }, (_, index) => new Channel(this, index));
@@ -923,6 +1112,11 @@ class EadPlayback implements SequencePlayback {
     if (!this.enabled) return { events: [], finished: true };
     let stateKey: string | undefined;
     try {
+      if (this.stopTick !== null && this.tick >= this.stopTick) {
+        this.enabled = false;
+        for (const channel of this.channels) channel.free();
+        return { events: this.events, finished: true };
+      }
       const ranScript = this.runSequence();
       for (const channel of this.channels) {
         if (!this.enabled) channel.free();
@@ -1030,7 +1224,8 @@ class EadPlayback implements SequencePlayback {
     }
     const control = (name: 'volume' | 'expression' | 'pan' | 'reverb' | 'modulation' | 'vibratoRate' | 'vibratoDelay', value: number) =>
       send(name, value, { type: 'control', control: name, value });
-    control('volume', clamp(Math.round(127 * channel.volume * this.fadeVolume), 0, 127));
+    const volume = clamp(Math.round(127 * channel.volume * this.fadeVolume * this.fadeVolumeScale), 0, 127);
+    send('volume', volume, { type: 'control', control: 'volume', value: volume, ...(this.volumeRamp && { rampLength: this.volumeRamp }) });
     control('expression', clamp(Math.round(127 * channel.volumeScale), 0, 127));
     control('pan', clamp(Math.round(channel.pan * 128), 0, 127));
     control('reverb', clamp(channel.reverb, 0, 127));
@@ -1049,7 +1244,7 @@ class EadPlayback implements SequencePlayback {
   }
 
   private sendTempo(): void {
-    const tempo = Math.min(this.tempo, MAX_TEMPO);
+    const tempo = Math.min(this.tempo, this.maxTempo);
     if (tempo === this.sentTempo) return;
     this.sentTempo = tempo;
     this.emit({ type: 'tempo', beatsPerMinute: tempo / EAD_TICKS_PER_BEAT });
@@ -1109,9 +1304,11 @@ class EadPlayback implements SequencePlayback {
         break;
       }
       case 0xf2:
-        script.u8();
-        break;
+      case 0xf3:
+      case 0xf4:
       case 0xf1:
+      case 0xf0:
+        this.runNoteReservationOrRelativeJump(command);
         break;
       case 0xdf:
         this.transposition = s8(script.u8());
@@ -1123,17 +1320,24 @@ class EadPlayback implements SequencePlayback {
       case 0xdc: {
         const value = script.u8();
         this.tempo = command === 0xdd ? value * EAD_TICKS_PER_BEAT : this.tempo + s8(value) * EAD_TICKS_PER_BEAT;
-        if (this.tempo > MAX_TEMPO) this.tempo = MAX_TEMPO;
+        if (this.tempo > this.maxTempo) this.tempo = this.maxTempo;
         if (this.tempo <= 0) this.tempo = 1;
         break;
       }
       case 0xdb:
-        this.fadeVolume = script.u8() / 127;
-        for (const channel of this.channels) this.channelChanged(channel);
+        if (this.version === 'sm64') this.setVolume(script.u8() / 127);
+        else this.fadeTo(script.u8());
         break;
       case 0xda:
-        this.fadeVolume += s8(script.u8()) / 127;
-        for (const channel of this.channels) this.channelChanged(channel);
+        if (this.version === 'sm64') this.setVolume(this.fadeVolume + s8(script.u8()) / 127);
+        else this.setFadeMode(script.u8(), script.u16());
+        break;
+      case 0xd9:
+        if (this.version === 'sm64') this.unknownCommand('sequence', command);
+        else {
+          this.fadeVolumeScale = s8(script.u8()) / 127;
+          this.setVolume(this.fadeVolume);
+        }
         break;
       case 0xd7: {
         const mask = script.u16();
@@ -1169,8 +1373,70 @@ class EadPlayback implements SequencePlayback {
         this.value -= script.u8();
         break;
       default:
-        this.warn(`The sequence command ${hex(command)} is not known, so the playback did nothing for it.`);
+        this.unknownCommand('sequence', command);
     }
+  }
+
+  /** The commands F0 to F4: in `sm64`, F2 and F1 reserve notes; in later versions, F1 and F0 do, and F2 to F4 jump. /slop */
+  private runNoteReservationOrRelativeJump(command: number): void {
+    const script = this.script;
+    if (this.version === 'sm64') {
+      if (command === 0xf2) script.u8();
+      else if (command !== 0xf1) this.unknownCommand('sequence', command);
+      return;
+    }
+    if (command === 0xf1) script.u8();
+    if (command < 0xf2) return;
+    const offset = s8(script.u8());
+    if (command === 0xf3 && this.value !== 0) return;
+    if (command === 0xf2 && this.value >= 0) return;
+    script.jumpRelative(offset);
+  }
+
+  /**
+   * Sets the volume of the sequence. If `frames` is set, the volume changes gradually over that number of audio /slop
+   * updates. /slop
+   */
+  private setVolume(volume: number, frames = 0): void {
+    this.fadeVolume = clamp(volume, 0, 1);
+    this.volumeRamp = frames > 0 ? Math.max(1, Math.round((frames * this.tempo) / this.maxTempo)) : undefined;
+    for (const channel of this.channels) this.channelChanged(channel);
+    this.volumeRamp = undefined;
+  }
+
+  /**
+   * The fade modes of later versions (DA): 0 and 1 set the time of the volume changes that follow; 2 fades the /slop
+   * sequence out over the time and then stops it. /slop
+   */
+  private setFadeMode(mode: number, frames: number): void {
+    if (mode === FADE_MODE.normal || mode === FADE_MODE.fadeOut) {
+      if (this.fadeMode !== FADE_MODE.fadeToStop) {
+        this.fadeTime = frames;
+        this.fadeMode = mode;
+      }
+    } else if (mode === FADE_MODE.fadeToStop) {
+      this.fadeMode = mode;
+      // With a time of 0, the game does not fade and does not stop. /slop
+      if (frames === 0) return;
+      this.setVolume(0, frames);
+      this.stopTick = this.tick + Math.max(1, Math.round((frames * this.tempo) / this.maxTempo));
+    }
+  }
+
+  /** The volume command of later versions (DB): it changes the volume over the time that DA set. /slop */
+  private fadeTo(value: number): void {
+    if (this.fadeMode === FADE_MODE.fadeToStop) return;
+    if (this.fadeMode === FADE_MODE.fadeOut) {
+      this.fadeMode = FADE_MODE.normal;
+      this.setVolume(0);
+    }
+    this.setVolume(value / 127, this.fadeTime);
+  }
+
+  /** Counts a command that the version does not have. The game does nothing for it and reads no arguments. /slop */
+  unknownCommand(kind: 'sequence' | 'channel' | 'layer', command: number): void {
+    this.unknownCommands++;
+    this.warn(`The ${kind} command ${hex(command)} is not in the "${this.version}" command set, so the playback did nothing for it.`);
   }
 
   private runLowCommand(command: number): void {
@@ -1178,7 +1444,9 @@ class EadPlayback implements SequencePlayback {
     switch (command & 0xf0) {
       case 0x00: {
         const channel = this.channels[low]!;
+        // Later versions do not check the channel: a channel that is not allocated gives 0. /slop
         if (channel.valid) this.value = channel.finished ? 1 : 0;
+        else if (this.version !== 'sm64') this.value = 0;
         break;
       }
       case 0x50:
@@ -1213,6 +1481,10 @@ class EadPlayback implements SequencePlayback {
       this.fadeVolume,
       this.shortNoteVelocities,
       this.shortNoteDurations,
+      this.fadeMode,
+      this.fadeTime,
+      this.fadeVolumeScale,
+      this.stopTick === null ? null : this.stopTick - this.tick,
       [...this.writes].sort((a, b) => a[0] - b[0]),
       this.channels.map((channel) => channel.key()),
     ]);
