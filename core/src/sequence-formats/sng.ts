@@ -17,18 +17,37 @@ import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-l
  * The binary header starts with 00000215 (possibly a version number, 2.15). It has an instrument table and a master track. /slop
  * The old header starts with the number of tracks. In our test games, only older games use it, but this is not confirmed. /slop
  */
-export const sng: SequenceFormat = {
+export const sng: SequenceFormat<SngParams | void> = {
   id: 'sng',
   probe(data, at) {
     if (!readHeader(data, at)) return null;
-    const decoded = decode(new ByteReader(data.bytes.subarray(at)));
+    // The rest note does not change which bytes are read, so the length is the same for the two conventions. /slop
+    const decoded = decode(new ByteReader(data.bytes.subarray(at)), HIGH_REST_NOTE);
     return decoded.ok ? { length: decoded.value.length } : null;
   },
-  parse(data) {
-    const decoded = decode(new ByteReader(data));
+  parse(data, params) {
+    const reader = new ByteReader(data);
+    const restNote = params ? params.restNote : undefined;
+    let decoded = decode(reader, restNote ?? HIGH_REST_NOTE);
+    if (restNote === undefined && decoded.ok && decoded.value.usesZeroNote && !decoded.value.usesHighNotes) {
+      decoded = decode(reader, ZERO_REST_NOTE);
+    }
     return decoded.ok ? success(decoded.value.sequence, decoded.warnings) : failure(decoded.error, decoded.warnings);
   },
 };
+
+export interface SngParams {
+  /**
+   * The note byte that is a rest. It depends on the version of the sound driver of the game. /slop
+   * With 0x60, all bytes from 0x60 are rests, and 0x00 is a note (Mario Golf, Rocket, Wetrix). /slop
+   * With 0x00, only 0x00 is a rest, and all other bytes are notes (Snowboard Kids, from its decompiled player, and /slop
+   * Milo's Astro Lanes, from its data). /slop
+   * If you do not set it, the parser finds it from the song: if a note byte is 0x60 or more, the rest note is 0x60. /slop
+   */
+  restNote?: SngRestNote;
+}
+
+export type SngRestNote = typeof ZERO_REST_NOTE | typeof HIGH_REST_NOTE;
 
 const TICKS_PER_BEAT = 48;
 /**
@@ -38,8 +57,10 @@ const TICKS_PER_BEAT = 48;
  */
 const BINARY_MAGIC = 0x215;
 const MAX_TRACKS = 64;
-/** Keys from this value are rests. Notes with velocity 0 are also silent, so the parser treats them as rests. /slop */
-const FIRST_REST_KEY = 0x60;
+/** The pitch bend range of a track before its first 0xA8 command. /slop */
+const DEFAULT_PITCH_BEND_RANGE = 2;
+const ZERO_REST_NOTE = 0x00;
+const HIGH_REST_NOTE = 0x60;
 /** SNG keys are one octave below MIDI keys. /slop */
 const KEY_OFFSET = 12;
 const DRUM_ENTRY_SIZE = 6;
@@ -109,25 +130,50 @@ interface Decoded {
   sequence: Sequence;
   /** The number of bytes from the start of the sequence to the last byte that a track uses. /slop */
   length: number;
+  /** True if a note byte is 0x00. /slop */
+  usesZeroNote: boolean;
+  /** True if a note byte is 0x60 or more. /slop */
+  usesHighNotes: boolean;
 }
 
 interface Context {
   data: ByteReader;
   header: Header;
   warnings: WarningList;
+  restNote: SngRestNote;
+  usesZeroNote: boolean;
+  usesHighNotes: boolean;
 }
 
-/** Tempo changes stay in their track until the loops of the tracks are combined. /slop */
-type TrackEvent = SequenceEvent | ({ type: 'tempo' } & TempoChange);
+/**
+ * Tempo changes stay in their track until the loops of the tracks are combined. /slop
+ * Pitch bend range changes stay in their track until applyPitchBendRanges changes them into pitch bends. /slop
+ */
+type TrackEvent = SequenceEvent | ({ type: 'tempo' } & TempoChange) | PitchBendRangeChange;
 
-function decode(data: ByteReader): Result<Decoded> {
+/** Command 0xA8. The range of the pitch bend stream, in semitones, from this tick. /slop */
+interface PitchBendRangeChange {
+  type: 'pitchBendRange';
+  tick: number;
+  semitones: number;
+}
+
+function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
   const warnings = new WarningList();
   const header = readHeader(data, 0);
   if (!header) return failure('The data does not start with a known SNG header');
-  const context: Context = { data, header, warnings };
+  const context: Context = { data, header, warnings, restNote, usesZeroNote: false, usesHighNotes: false };
 
   const read: TrackWithLoop<TrackEvent>[] = [];
   const names: string[] = [];
+  /** The pitch bend range of each track in `read`. /slop */
+  const ranges: number[] = [];
+  const add = (track: TrackWithLoop<TrackEvent>, name: string) => {
+    const { events, pitchBendRange } = applyPitchBendRanges(track.events);
+    read.push({ ...track, events });
+    ranges.push(pitchBendRange);
+    names.push(name);
+  };
   let length = 0;
   try {
     const streamEnds = blockStarts(data, header);
@@ -135,8 +181,7 @@ function decode(data: ByteReader): Result<Decoded> {
       const master = readTrack(context, header.masterTrack, 'Master track');
       if (!master.ok) return failure(`Master track: ${master.error}`, warnings.list());
       length = Math.max(length, master.value.end);
-      read.push(master.value);
-      names.push('Master track');
+      add(master.value, 'Master track');
     }
     for (let index = 0; index < header.trackCount; index++) {
       const offset = data.u32(header.trackTable + index * 4);
@@ -148,8 +193,7 @@ function decode(data: ByteReader): Result<Decoded> {
         ...readStream(data, data.u32(header.volumeTable + index * 4), streamEnds, (tick, value): SequenceEvent => ({ type: 'control', tick, control: 'volume', value })),
         ...readStream(data, data.u32(header.pitchBendTable + index * 4), streamEnds, (tick, value): SequenceEvent => ({ type: 'pitchBend', tick, amount: (value - 0x40) / 0x40 })),
       ];
-      read.push({ ...track.value, events: mergeByTick(streams, track.value.events) });
-      names.push(name);
+      add({ ...track.value, events: mergeByTick(streams, track.value.events) }, name);
       length = Math.max(length, track.value.end);
     }
   } catch (error) {
@@ -160,13 +204,15 @@ function decode(data: ByteReader): Result<Decoded> {
   const combined = combineTrackLoops(read, names, warnings);
   const tempo: TempoChange[] = [];
   const tracks: Track[] = [];
-  for (const events of combined.events) {
+  for (const [index, events] of combined.events.entries()) {
     const music = events.filter((event): event is SequenceEvent => {
+      if (event.type === 'pitchBendRange') return false;
       if (event.type !== 'tempo') return true;
       tempo.push({ tick: event.tick, beatsPerMinute: event.beatsPerMinute });
       return false;
     });
-    if (music.length > 0) tracks.push({ events: music });
+    const pitchBendRange = ranges[index]!;
+    if (music.length > 0) tracks.push({ ...(pitchBendRange !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange }), events: music });
   }
 
   const sequence: Sequence = {
@@ -175,7 +221,7 @@ function decode(data: ByteReader): Result<Decoded> {
     tracks,
     ...(combined.loop && { loop: combined.loop }),
   };
-  return success({ sequence, length }, warnings.list());
+  return success({ sequence, length, usesZeroNote: context.usesZeroNote, usesHighNotes: context.usesHighNotes }, warnings.list());
 }
 
 /**
@@ -215,6 +261,33 @@ function readStream(data: ByteReader, start: number, blocks: number[], event: (t
   return events;
 }
 
+/**
+ * The sound driver bends by (pitch bend range) × (stream value − 64) / 64 semitones, and 0xA8 can change the range at any time. /slop
+ * A MIDI track has one pitch bend range in most DAWs, so this function gives the track one range: the largest range that /slop
+ * bends a note. It changes each stream value and each range change into a pitch bend relative to that range. /slop
+ * A pitch bend event comes only where the bend in semitones changes. Range 0 stops all bends. /slop
+ * Input pitch bend amounts are stream values: (value − 64) / 64. /slop
+ */
+function applyPitchBendRanges(events: TrackEvent[]): { events: TrackEvent[]; pitchBendRange: number } {
+  let range = DEFAULT_PITCH_BEND_RANGE;
+  let amount = 0;
+  const bends: { tick: number; semitones: number; range: number }[] = [];
+  for (const event of events) {
+    if (event.type === 'pitchBend') amount = event.amount;
+    else if (event.type === 'pitchBendRange') range = event.semitones;
+    else continue;
+    const semitones = range * amount;
+    const previous = bends.at(-1);
+    if (previous?.tick === event.tick) bends.pop();
+    if ((bends.at(-1)?.semitones ?? 0) !== semitones) bends.push({ tick: event.tick, semitones, range });
+  }
+  const bending = bends.filter((bend) => bend.semitones !== 0).map((bend) => bend.range);
+  const pitchBendRange = bending.length > 0 ? Math.max(...bending) : DEFAULT_PITCH_BEND_RANGE;
+  const output: TrackEvent[] = events.filter((event) => event.type !== 'pitchBend' && event.type !== 'pitchBendRange');
+  const bendEvents = bends.map((bend): TrackEvent => ({ type: 'pitchBend', tick: bend.tick, amount: bend.semitones / pitchBendRange }));
+  return { events: mergeByTick(bendEvents, output), pitchBendRange };
+}
+
 /** Merges two lists of events that are in order of tick. At the same tick, events of `first` come first. /slop */
 function mergeByTick<T extends { tick: number }>(first: T[], second: T[]): T[] {
   return [...first, ...second].sort((a, b) => a.tick - b.tick);
@@ -226,25 +299,31 @@ function variableLength(cursor: Cursor): number {
   return first & 0x80 ? ((first & 0x7f) << 8) | cursor.u8() : first;
 }
 
-/** The number of argument bytes of the commands that this parser does not change into model events. /slop */
+/**
+ * The number of argument bytes of the commands that this parser does not change into model events. /slop
+ * Most names come from the music player in the Snowboard Kids decompilation (github.com/cdlewis/snowboardkids-decomp, /slop
+ * src/libmus). That player does not have the commands from 0xA9. Their names come from N64MidiTool. /slop
+ */
 const OTHER_COMMANDS = {
-  0x82: { name: 'Slide', size: 1 },
-  0x83: { name: 'Command 0x83', size: 0 },
-  0x84: { name: 'ADSR', size: 7 },
+  0x82: { name: 'Portamento', size: 1 },
+  0x83: { name: 'Portamento off', size: 0 },
+  0x84: { name: 'Envelope', size: 7 },
   0x88: { name: 'Vibrato up', size: 3 },
   0x89: { name: 'Vibrato down', size: 3 },
-  0x8a: { name: 'Solo', size: 0 },
-  0x8f: { name: 'Detune', size: 1 },
-  0x90: { name: 'ADSR index', size: 1 },
+  0x8a: { name: 'Vibrato off', size: 0 },
+  0x8f: { name: 'Fine tune', size: 1 },
+  0x90: { name: 'Envelope index', size: 1 },
   0x91: { name: 'Envelope trigger off', size: 0 },
   0x92: { name: 'Envelope trigger on', size: 0 },
   0x93: { name: 'Sample trigger off', size: 0 },
   0x94: { name: 'Sample trigger on', size: 0 },
   0x97: { name: 'Wobble', size: 3 },
-  0x98: { name: 'Command 0x98', size: 0 },
-  0xa3: { name: 'Transpose range', size: 2 },
-  0xa4: { name: 'Volume range', size: 2 },
-  0xa5: { name: 'Pan range', size: 2 },
+  0x98: { name: 'Wobble off', size: 0 },
+  0x9d: { name: 'Stereo', size: 2 },
+  0xa0: { name: 'Print', size: 0 },
+  0xa3: { name: 'Random note', size: 2 },
+  0xa4: { name: 'Random volume', size: 2 },
+  0xa5: { name: 'Random pan', size: 2 },
   0xa9: { name: 'Stereo sweep speed', size: 1 },
   0xaa: { name: 'Master effect', size: 1 },
   0xab: { name: 'Master track sync', size: 1 },
@@ -265,9 +344,11 @@ interface ReadTrack extends TrackWithLoop<TrackEvent> {
 /**
  * Reads the commands of one track, until the end (0x80) or the loop back (0x96). /slop
  * A byte less than 0x80 is a note. Its velocity and length follow, except when they are fixed by earlier commands. /slop
- * The length of a note is also the time until the next event. A release time (0x86) can make the sound shorter. /slop
+ * The length of a note is also the time until the next event. A cutoff (0x86) or an end release (0x87) can make the sound /slop
+ * shorter. The length of a note event is the time until its release starts. /slop
  */
-function readTrack({ data, header, warnings }: Context, offset: number, name: string): Result<ReadTrack> {
+function readTrack(context: Context, offset: number, name: string): Result<ReadTrack> {
+  const { data, header, warnings, restNote } = context;
   const cursor = data.cursor(offset);
   const events: TrackEvent[] = [];
   let tick = 0;
@@ -275,9 +356,14 @@ function readTrack({ data, header, warnings }: Context, offset: number, name: st
   let instrument: number | undefined;
   let lastInstrument: number | undefined;
   let fixedLength: number | undefined;
+  /** Set by 0x8C: the next note has a length byte, also when the length is fixed. /slop */
+  let readNextLength = false;
   let velocityIsFixed = false;
   let fixedVelocity = 0x7f;
-  let releaseTime: number | undefined;
+  /** Set by 0x86 ("cutoff"): the release starts this number of ticks after the start of a note. /slop */
+  let cutoff: number | undefined;
+  /** Set by 0x87 ("end release"): the release starts this number of ticks before the end of a note. /slop */
+  let endRelease = 0;
   let transpose = 0;
   let drumStart: number | undefined;
 
@@ -308,9 +394,16 @@ function readTrack({ data, header, warnings }: Context, offset: number, name: st
           fixedVelocity = velocity;
         }
       }
-      const step = fixedLength ?? variableLength(cursor);
-      if (command < FIRST_REST_KEY && velocity > 0) {
-        const length = releaseTime ?? step;
+      const step = fixedLength !== undefined && !readNextLength ? fixedLength : variableLength(cursor);
+      readNextLength = false;
+      if (command === 0) context.usesZeroNote = true;
+      if (command >= HIGH_REST_NOTE) context.usesHighNotes = true;
+      const isRest = restNote === ZERO_REST_NOTE ? command === 0 : command >= HIGH_REST_NOTE;
+      // In all test games, velocity 0 occurs only on rests. /slop
+      if (!isRest && velocity > 0) {
+        // When the end release is as long as the note, the release starts with the note. The sample still plays its /slop
+        // release, so the note gets the shortest length (1 tick) instead of no length. /slop
+        const length = cutoff ?? Math.max(step - endRelease, 1);
         if (drumStart !== undefined) {
           const entry = header.drumTable + (drumStart + command) * DRUM_ENTRY_SIZE;
           setInstrument(lookUpInstrument(data.u8(entry + 1)));
@@ -343,12 +436,16 @@ function readTrack({ data, header, warnings }: Context, offset: number, name: st
         if (beatsPerMinute > 0) events.push({ type: 'tempo', tick, beatsPerMinute });
         break;
       }
-      case 0x86:
-        releaseTime = cursor.u16();
+      // Each of the two commands stops the other. A cutoff of 0 is the same as no cutoff. /slop
+      case 0x86: {
+        const ticks = cursor.u16();
+        cutoff = ticks === 0 ? undefined : ticks;
+        endRelease = 0;
         break;
+      }
       case 0x87:
-        cursor.u8();
-        releaseTime = undefined;
+        endRelease = cursor.u8();
+        cutoff = undefined;
         break;
       case 0x8b: {
         const length = variableLength(cursor);
@@ -357,6 +454,9 @@ function readTrack({ data, header, warnings }: Context, offset: number, name: st
       }
       case 0xac:
         fixedLength = undefined;
+        break;
+      case 0x8c:
+        readNextLength = true;
         break;
       case 0x8d:
         transpose = cursor.s8();
@@ -384,10 +484,10 @@ function readTrack({ data, header, warnings }: Context, offset: number, name: st
         drumStart = undefined;
         break;
       case 0xa7:
-        other(command, 'Command 0xA7', data.u8(cursor.offset) & 0x80 ? 2 : 1);
+        other(command, 'Start effect', data.u8(cursor.offset) & 0x80 ? 2 : 1);
         break;
       case 0xa8:
-        events.push({ type: 'pitchBend', tick, amount: (cursor.u8() - 0x40) / 0x40 });
+        events.push({ type: 'pitchBendRange', tick, semitones: cursor.u8() });
         break;
       default: {
         if (command in CONTROL_COMMANDS) {
