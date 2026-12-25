@@ -183,14 +183,14 @@ export interface EadSequenceTableOptions {
 
 /**
  * Finds the songs of an EAD game from its sequence table. /slop
- * For a seqFile table, it also reads the sound banks of each sequence from the table of bank sets after the sequences. /slop
+ * It also reads the sound banks of each sequence from the table of bank sets (see findBankSets). /slop
  * It finds the version of the command set from all sequences of the table, also the sound effects. /slop
  */
 export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFinder<EadParams> {
   return sequenceTable({
     locate: options.locate ?? searchEadSequenceTable,
     params(table) {
-      const bankSets = table.location.layout === seqFileLayout ? findBankSets(table) : undefined;
+      const bankSets = findBankSets(table);
       const warnings = bankSets ? [] : ['The sound banks of the sequences are not known, so the instruments have no bank numbers.'];
       let version = options.version;
       if (!version) {
@@ -219,26 +219,41 @@ export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFin
 const MAX_BANK_SETS_GAP = 64;
 
 /**
- * Finds and reads the table of bank sets of Super Mario 64 and Mario Kart 64. It follows the sequence data, at a /slop
- * position that is a multiple of 16. /slop
+ * Finds and reads the table of bank sets: the sound banks of each sequence. /slop
  * Layout: one u16 offset for each sequence, from the start of the table. At each offset: a u8 count, then the ids of /slop
  * the banks in reverse order. The game uses the last id as the default bank, so this function gives the ids in the /slop
  * other order: bank 0 is the default bank, as in EadParams. /slop
- * Gives undefined if no position has a valid table. /slop
+ *
+ * With a seqFile table (Super Mario 64, Mario Kart 64), the table of bank sets follows the sequence data, at a /slop
+ * position that is a multiple of 16. With an audio table (Star Fox 64 and later), it is in the game code, near the /slop
+ * sequence table: the function searches the data that has the sequence table, and takes the table only if it finds /slop
+ * exactly one. /slop
+ * Gives undefined if it does not find a table. /slop
  */
-function findBankSets({ rom, entries }: ReadSequenceTable): number[][] | undefined {
-  const dataEnd = Math.max(...entries.map((entry) => entry.offset + (entry.length ?? 0)));
-  const first = Math.ceil(dataEnd / 16) * 16;
-  for (let start = first; start <= first + MAX_BANK_SETS_GAP; start += 16) {
-    const sets = readBankSets(rom.bytes, start, entries.length);
-    if (sets) return sets;
+function findBankSets({ rom, location, entries }: ReadSequenceTable): number[][] | undefined {
+  if (location.layout === seqFileLayout) {
+    const dataEnd = Math.max(...entries.map((entry) => entry.offset + (entry.length ?? 0)));
+    const first = Math.ceil(dataEnd / 16) * 16;
+    for (let start = first; start <= first + MAX_BANK_SETS_GAP; start += 16) {
+      const sets = readBankSets(rom.bytes, start, entries.length);
+      if (sets) return sets;
+    }
+    return undefined;
   }
-  return undefined;
+  const bytes = location.container?.bytes ?? rom.bytes;
+  let found: number[][] | undefined;
+  for (let start = 0; start + 2 * entries.length <= bytes.length; start += 2) {
+    const sets = readBankSets(bytes, start, entries.length);
+    if (!sets) continue;
+    if (found) return undefined;
+    found = sets;
+  }
+  return found;
 }
 
 function readBankSets(bytes: Uint8Array, start: number, count: number): number[][] | undefined {
   const u16 = (at: number) => (bytes[at]! << 8) | bytes[at + 1]!;
-  if (start + 2 * count > bytes.length) return undefined;
+  if (start + 2 * count > bytes.length || u16(start) !== 2 * count) return undefined;
   // The sets follow the offsets, one after the other. /slop
   let expected = 2 * count;
   const sets: number[][] = [];

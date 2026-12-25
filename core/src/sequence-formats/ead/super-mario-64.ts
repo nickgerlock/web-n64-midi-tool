@@ -368,5 +368,5 @@ export const superMario64Commands: EadCommandSet = {
   maxTempo: 14360,
   notesNeedChannelInstrument: true,
   glidesFromNoteToTarget: true,
-  variation: 'onOff',
+  inputs: 'variationOnOff',
 };

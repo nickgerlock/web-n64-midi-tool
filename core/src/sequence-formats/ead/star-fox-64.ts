@@ -62,5 +62,5 @@ export const starFox64Commands: EadCommandSet = {
   maxTempo: 10770,
   notesNeedChannelInstrument: false,
   glidesFromNoteToTarget: true,
-  variation: 'byte',
+  inputs: 'variationByte',
 };

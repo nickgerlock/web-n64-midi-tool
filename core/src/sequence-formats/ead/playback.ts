@@ -24,6 +24,12 @@ export const EAD_PITCH_BEND_RANGE = 12;
 
 export const VARIATION_INPUT = 'variation';
 
+/** The number of ports of a sequence (Ocarina of Time and later). /slop */
+export const PORT_COUNT = 8;
+
+/** The id of the input of a port of the sequence. /slop */
+export const portInput = (port: number) => `port${port}`;
+
 /** The instrument number that selects the drums of the bank. /slop */
 export const DRUM_INSTRUMENT = 0x7f;
 
@@ -176,6 +182,10 @@ export class Layer {
   noteDuration = 0x80;
   velocity = 0;
   pan = 0.5;
+  /** The value register of the layer script, for branches (Ocarina of Time and later). /slop */
+  value = 0;
+  /** The frequency scale of the pitch bend of the layer (Ocarina of Time and later). /slop */
+  bend = 1;
   /** The instrument that the layer selected. If null, the layer uses the instrument of the channel. /slop */
   instrument: number | null = null;
   /** These two values stay when the layer starts again. /slop */
@@ -206,6 +216,8 @@ export class Layer {
     this.instrument = null;
     this.velocity = 0;
     this.pan = 0.5;
+    this.value = 0;
+    this.bend = 1;
     this.script.reset(address);
   }
 
@@ -285,6 +297,9 @@ export class Layer {
 
     this.delay = length;
     this.duration = Math.floor((this.noteDuration * length) / 256);
+    if (length === 0 && player.commands.zeroDelayNotesUseSampleLength) {
+      player.warn('A note has a delay of 0, so in the game it sounds for the length of its sample. The playback does not know that length.');
+    }
     if (player.commands.notesNeedChannelInstrument) {
       if (!channel.hasInstrument) {
         this.released = true;
@@ -386,6 +401,8 @@ export class Layer {
       this.noteDuration,
       this.velocity,
       this.pan,
+      this.value,
+      this.bend,
       this.instrument,
       this.playPercentage,
       this.shortNoteDefaultPlayPercentage,
@@ -610,6 +627,8 @@ export class EadPlayback implements SequencePlayback {
   unknownCommands = 0;
   tick = 0;
   private variation: number | null = null;
+  /** The ports of the sequence. Null until the playback reads the input of the port or a script writes the port. /slop */
+  private readonly ports: (number | null)[] = new Array<number | null>(PORT_COUNT).fill(null);
   /** If set, the volume changes that the playback sends now are ramps of this number of ticks. /slop */
   private volumeRamp: number | undefined;
   private readonly writes = new Map<number, number>();
@@ -721,11 +740,27 @@ export class EadPlayback implements SequencePlayback {
     return this.data[table + index]!;
   }
 
-  /** The game sets the variation when the sequence starts. The input gives it (see EadCommandSet.variation). /slop */
+  /** The game sets the variation when the sequence starts. The input gives it (see EadCommandSet.inputs). /slop */
   readVariation(): number {
     const input = this.environment.input(VARIATION_INPUT);
-    this.variation ??= this.commands.variation === 'onOff' ? (input ? -128 : 0) : s8(input);
+    this.variation ??= this.commands.inputs === 'variationOnOff' ? (input ? -128 : 0) : s8(input);
     return this.variation;
+  }
+
+  /** Reads a port of the sequence. Until a script writes the port, the input of the port gives its value. /slop */
+  readPort(port: number): number {
+    if (port >= PORT_COUNT) return -1;
+    this.ports[port] ??= s8(this.environment.input(portInput(port)));
+    return this.ports[port];
+  }
+
+  writePort(port: number, value: number): void {
+    if (port < PORT_COUNT) this.ports[port] = s8(value);
+  }
+
+  /** A random number of 32 bits, as the audio random number of the driver. /slop */
+  random32(): number {
+    return Math.floor(this.environment.random() * 2 ** 32) >>> 0;
   }
 
   setVariation(value: number): void {
@@ -801,7 +836,8 @@ export class EadPlayback implements SequencePlayback {
       control('vibratoRate', clamp(Math.round(channel.vibratoRate / 32), 0, 127));
       control('vibratoDelay', clamp(Math.round(channel.vibratoDelay / 16), 0, 127));
     }
-    const semitones = 12 * Math.log2(channel.freqScale > 0 ? channel.freqScale : 1);
+    const freqScale = channel.freqScale * (layer?.bend ?? 1);
+    const semitones = 12 * Math.log2(freqScale > 0 ? freqScale : 1);
     const amount = clamp(semitones / EAD_PITCH_BEND_RANGE, -1, 1);
     send('pitchBend', amount, { type: 'pitchBend', amount });
     for (const event of channel.formatSpecific.values()) {
@@ -838,6 +874,7 @@ export class EadPlayback implements SequencePlayback {
       this.transposition,
       this.value,
       this.variation,
+      this.ports,
       this.fadeVolume,
       this.shortNoteVelocities,
       this.shortNoteDurations,

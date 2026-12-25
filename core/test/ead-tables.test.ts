@@ -38,9 +38,9 @@ function seqFileRom(bankSets: number[] = []): Rom {
 }
 
 /** A table of bank sets: sequence 1 has the banks 7 and 5 (in the stored order), the others have bank 2. /slop */
-function bankSetTable(): number[] {
-  const sets = LENGTHS.map((_, index) => (index === 1 ? [2, 7, 5] : [1, 2]));
-  const offsets = sets.map((_, index) => 2 * SEQUENCE_COUNT + sets.slice(0, index).reduce((sum, set) => sum + set.length, 0));
+function bankSetTable(count = SEQUENCE_COUNT): number[] {
+  const sets = Array.from({ length: count }, (_, index) => (index === 1 ? [2, 7, 5] : [1, 2]));
+  const offsets = sets.map((_, index) => 2 * count + sets.slice(0, index).reduce((sum, set) => sum + set.length, 0));
   return [...offsets.flatMap(u16), ...sets.flat()];
 }
 
@@ -51,11 +51,12 @@ function audioTable(): number[] {
   return [...u16(SEQUENCE_COUNT + 1), ...new Array<number>(14).fill(0), ...entries, ...entry(1, 0)];
 }
 
-/** An audio table at 0x800 with its sequence data at 0x2000. /slop */
-function audioTableRom(): Rom {
+/** An audio table at 0x800 with its sequence data at 0x2000, and a table of bank sets at 0x3002 if you give one. /slop */
+function audioTableRom(bankSets: number[] = []): Rom {
   return romWith([
     [0x800, audioTable()],
     [0x2000, sequences()],
+    [0x3002, bankSets],
   ]);
 }
 
@@ -97,6 +98,22 @@ test('finds an audio table and its sequence data, and does not give aliases', ()
   const found = songs(audioTableRom());
   assert.equal(found.length, SEQUENCE_COUNT - 1);
   assert.deepEqual(found.at(-1), ['Sequence 9', 0x2000 + OFFSETS[9]!, 0x10]);
+});
+
+test('finds the table of bank sets of an audio table in the data that has the table', () => {
+  // The audio table has 11 entries, with the alias. /slop
+  const found = expectSuccess(eadSequenceTable().find(audioTableRom(bankSetTable(SEQUENCE_COUNT + 1)), format));
+  assert.deepEqual(found.warnings, []);
+  assert.deepEqual(found.value[0]!.sequences[0]!.params, { version: 'superMario64', banks: [5, 7] });
+});
+
+test('gives no banks when it finds two tables of bank sets for an audio table', () => {
+  const sets = bankSetTable(SEQUENCE_COUNT + 1);
+  const rom = audioTableRom(sets);
+  rom.bytes.set(sets, 0x5000);
+  const found = expectSuccess(eadSequenceTable().find(rom, format));
+  assert.deepEqual(found.value[0]!.sequences[0]!.params, { version: 'superMario64' });
+  assert.equal(found.warnings.length, 1);
 });
 
 test('finds an audio table in a Yaz0 file', () => {

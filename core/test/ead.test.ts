@@ -324,6 +324,51 @@ test('starts another channel with 2X and adds the tempo change of DC, in the Sta
   assert.deepEqual(notes(sequence.tracks[0]!), [[0, 12, 60, 100]]);
 });
 
+test('reads the ports of the sequence in the Ocarina of Time command set, and gives -1 for a port that the game did not set', () => {
+  // Read port 7 (87); if it is 0 or more, start channel 0 at its second script. 88 starts layer 0 of a channel. /slop
+  const scripts: Scripts = {
+    sequence: [0xd7, ...u16(0x0001), 0x87, 0xf5, ...u16(0x0e), 0x90, ...u16(channelAddress(0)), 0xfd, 48, 0xff, 0, 0x90, ...u16(channelAddress(1)), 0xfd, 48, 0xff],
+    channels: [
+      [0xc4, 0xc1, 0, 0x88, ...u16(layerAddress(0)), 0xfd, 48, 0xff],
+      [0xc4, 0xc1, 0, 0x88, ...u16(layerAddress(1)), 0xfd, 48, 0xff],
+    ],
+    layers: [
+      [0x20, 12, 90, 0, 0xff],
+      [0x30, 12, 90, 0, 0xff],
+    ],
+  };
+  const params: EadParams = { version: 'ocarinaOfTime' };
+  const program = expectSuccess(eadFormat.load(bytes(scripts), params)).value;
+  assert.deepEqual(
+    program.inputs.map(({ id, defaultValue }) => [id, defaultValue]),
+    [0, 1, 2, 3, 4, 5, 6, 7].map((port) => [`port${port}`, -1]),
+  );
+  assert.deepEqual(notes(rendered(scripts, {}, params).tracks[0]!), [[0, 12, 53, 90]]);
+  const set = rendered(scripts, { inputChanges: [{ tick: 0, input: 'port7', value: 2 }] }, params);
+  assert.deepEqual(notes(set.tracks[0]!), [[0, 12, 69, 90]]);
+});
+
+test('uses layer 0 for the layers 4 to 7 of a channel in the Ocarina of Time command set, and waits for a short delay (0X)', () => {
+  // 8C starts "layer 4", which replaces layer 0. 06 is a channel delay of 6 ticks. /slop
+  const result = expectSuccess(
+    render(
+      {
+        sequence: oneChannel(),
+        channels: [[0xc4, 0xc1, 0, 0x88, ...u16(layerAddress(0)), 0x06, 0x8c, ...u16(layerAddress(1)), 0xfd, 0x60, 0xff]],
+        layers: [
+          [0x27, 24, 100, 0, 0xff],
+          [0x29, 12, 100, 0, 0xff],
+        ],
+      },
+      {},
+      { version: 'ocarinaOfTime' },
+    ),
+  );
+  assert.equal(result.value.sequence.tracks.length, 1);
+  assert.deepEqual(notes(result.value.sequence.tracks[0]!), [[0, 6, 60, 100], [6, 12, 62, 100]]);
+  assert.equal(result.warnings.length, 1);
+});
+
 test('finds the oldest version of the command set that knows all commands of the sequences', () => {
   const common = bytes({ sequence: oneChannel(), channels: [[0xc4, 0xc1, 0, 0x90, ...u16(layerAddress(0)), 0xfd, 0x60, 0xff]], layers: [[0x27, 12, 100, 0, 0xff]] });
   // E9 (note priority) is only in the Mario Kart 64 command set. /slop

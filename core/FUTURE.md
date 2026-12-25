@@ -41,20 +41,27 @@ The live player can change between the mixes, and the export can have an option 
 
 ## Later versions of the EAD command set /slop
 
-The EAD interpreter has a command set for each version of the driver (super-mario-64.ts, mario-kart-64.ts). The /slop
-sequence table finder selects the oldest version that plays all sequences with no unknown commands. /slop
-Star Fox 64, Ocarina of Time and Majora's Mask use later versions, which need their own command sets. They also keep /slop
-the sound banks of each sequence in a table in the game code, which the finder does not find yet. /slop
+The EAD interpreter has a command set for each version of the driver (super-mario-64.ts, mario-kart-64.ts, /slop
+star-fox-64.ts, ocarina-of-time.ts). The sequence table finder selects the oldest version that plays all sequences with /slop
+no unknown commands. Majora's Mask uses a later version, which needs its own command set. /slop
 The European Super Mario 64 is not exactly the Mario Kart 64 version: for example, it has no EF command and it does /slop
 not limit large note velocities. These differences have no effect on the model. Its maximum tempo is also different /slop
 (PAL). /slop
+
+## Sequences that load other sequences /slop
+
+In Ocarina of Time, sequence 2 (Hyrule Field) loads parts of sequence 3 into its own data (the BX command) and then /slop
+plays them. The game selects the parts from the state of the game. The playback has only the data of one sequence, so /slop
+it stops with an error there. To play it, the playback needs the other sequences of the table, and inputs for the /slop
+choices of the game. /slop
 
 ## Values of the EAD variation input /slop
 
 In Mario Kart 64 and later versions, the variation input has a range from -128 to 127, but a sequence usually uses only a /slop
 few values (for example Star Fox 64 sequence 25 tests for 0, 1 and negative values). The interpreter can look at the /slop
 branches after a read of the variation and give only the values that lead to different paths. Then a player can show /slop
-a short list instead of a range. This is near the plan to find inputs by exploring all branches. /slop
+a short list instead of a range. This is near the plan to find inputs by exploring all branches. The same applies to /slop
+the eight ports of Ocarina of Time sequences (for example sequence 62 waits at its start only if port 7 is 2 or more). /slop
 
 ## Legato notes and grouping by instrument /slop
 

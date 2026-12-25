@@ -33,11 +33,14 @@ export interface EadCommandSet {
   /** If true, portamento modes 2 and 4 glide from the note to the target. If false, they do not glide. /slop */
   glidesFromNoteToTarget: boolean;
   /**
-   * The values that the game gives to the variation of the sequence: /slop
-   * - `onOff`: 0, or -128 if the game plays the variation (Super Mario 64). The input is 0 or 1. /slop
-   * - `byte`: any value from -128 to 127, and -1 if the game did not set it. The input is the value. /slop
+   * The values that the game gives to the sequence, which become inputs: /slop
+   * - `variationOnOff`: the variation is 0, or -128 if the game plays the variation (Super Mario 64). The input is 0 or 1. /slop
+   * - `variationByte`: the variation is any value from -128 to 127, and -1 if the game did not set it. /slop
+   * - `ports`: eight ports (0 to 7), each from -128 to 127, and -1 if the game did not set it (Ocarina of Time). /slop
    */
-  variation: 'onOff' | 'byte';
+  inputs: 'variationOnOff' | 'variationByte' | 'ports';
+  /** If true, a note with a delay of 0 sounds for the length of its sample, which the playback does not know. /slop */
+  zeroDelayNotesUseSampleLength?: boolean;
 }
 
 /** Gives the same command for `count` command numbers from `first`. /slop */

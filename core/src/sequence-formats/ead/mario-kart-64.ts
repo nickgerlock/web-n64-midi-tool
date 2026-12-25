@@ -141,5 +141,5 @@ export const marioKart64Commands: EadCommandSet = {
   maxTempo: 10770,
   notesNeedChannelInstrument: false,
   glidesFromNoteToTarget: false,
-  variation: 'byte',
+  inputs: 'variationByte',
 };

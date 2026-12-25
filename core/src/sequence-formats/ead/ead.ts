@@ -1,9 +1,10 @@
 import { failure, success } from '../../result.ts';
 import type { ProgramSequenceFormat } from '../sequence-format.ts';
-import type { SequenceProgram } from '../sequence-program.ts';
+import type { SequenceInput, SequenceProgram } from '../sequence-program.ts';
 import type { EadCommandSet } from './command-set.ts';
 import { marioKart64Commands } from './mario-kart-64.ts';
-import { EAD_TICKS_PER_BEAT, EadPlayback, VARIATION_INPUT } from './playback.ts';
+import { EAD_TICKS_PER_BEAT, EadPlayback, PORT_COUNT, portInput, VARIATION_INPUT } from './playback.ts';
+import { ocarinaOfTimeCommands } from './ocarina-of-time.ts';
 import { starFox64Commands } from './star-fox-64.ts';
 import { superMario64Commands } from './super-mario-64.ts';
 
@@ -32,13 +33,16 @@ export interface EadParams {
  * - `marioKart64`: Mario Kart 64, and almost the same in the European Super Mario 64. It changes the meaning of some /slop
  *   commands (for example 6X is a short delay, not a note priority) and adds others. /slop
  * - `starFox64`: Star Fox 64. It changes the commands that start and stop other channels, and the tempo change. /slop
+ * - `ocarinaOfTime`: Ocarina of Time. It has a new layout of the channel commands below 0xC0, random numbers, and /slop
+ *   eight ports of the sequence in place of the variation. /slop
  */
-export type EadVersion = 'superMario64' | 'marioKart64' | 'starFox64';
+export type EadVersion = 'superMario64' | 'marioKart64' | 'starFox64' | 'ocarinaOfTime';
 
 const COMMAND_SETS = {
   superMario64: superMario64Commands,
   marioKart64: marioKart64Commands,
   starFox64: starFox64Commands,
+  ocarinaOfTime: ocarinaOfTimeCommands,
 } as const satisfies Record<EadVersion, EadCommandSet>;
 
 /** All versions, from the oldest. /slop */
@@ -56,29 +60,26 @@ export const eadFormat: ProgramSequenceFormat<EadParams> = {
     const commands = COMMAND_SETS[params.version ?? 'superMario64'];
     const program: SequenceProgram = {
       ticksPerBeat: EAD_TICKS_PER_BEAT,
-      inputs: [
-        commands.variation === 'onOff'
-          ? {
-              id: VARIATION_INPUT,
-              name: 'Variation (the game selects it when the sequence starts)',
-              defaultValue: 0,
-              minimum: 0,
-              maximum: 1,
-            }
-          : {
-              id: VARIATION_INPUT,
-              // The driver sets the variation to -1 when the game starts. The game can change it with a command. /slop
-              name: 'Variation value (the game can set it before or while the sequence plays)',
-              defaultValue: -1,
-              minimum: -128,
-              maximum: 127,
-            },
-      ],
+      inputs: inputsOf(commands),
       start: (environment) => new EadPlayback(data, params, environment, commands),
     };
     return success(program);
   },
 };
+
+/** The inputs of a sequence: the values that the game gives to it (see EadCommandSet.inputs). /slop */
+function inputsOf(commands: EadCommandSet): SequenceInput[] {
+  // The driver sets these values to -1 when the game starts. The game can change them with a command. /slop
+  const byte = (id: string, name: string): SequenceInput => ({ id, name, defaultValue: -1, minimum: -128, maximum: 127 });
+  switch (commands.inputs) {
+    case 'variationOnOff':
+      return [{ id: VARIATION_INPUT, name: 'Variation (the game selects it when the sequence starts)', defaultValue: 0, minimum: 0, maximum: 1 }];
+    case 'variationByte':
+      return [byte(VARIATION_INPUT, 'Variation value (the game can set it before or while the sequence plays)')];
+    case 'ports':
+      return Array.from({ length: PORT_COUNT }, (_, port) => byte(portInput(port), `Port ${port} (the game can set it before or while the sequence plays)`));
+  }
+}
 
 /** The number of ticks that findEadVersion plays of each sequence: 500 beats. /slop */
 const VERSION_TEST_TICKS = 500 * EAD_TICKS_PER_BEAT;
