@@ -23,6 +23,18 @@
   <p class="lede">
     Drag a ROM file below to get started.
   </p>
+
+  <fieldset class="engine-choice" disabled={session.busy}>
+    <legend>Extraction Engine</legend>
+    <label>
+      <input type="radio" name="engine" value="nick64" checked={session.engineChoice === 'nick64'} onchange={() => session.setEngine('nick64')}>
+      Nick64 (Modern)
+    </label>
+    <label>
+      <input type="radio" name="engine" value="legacy" checked={session.engineChoice === 'legacy'} onchange={() => session.setEngine('legacy')}>
+      N64MidiTool (Legacy)
+    </label>
+  </fieldset>
 </header>
 
 <main>

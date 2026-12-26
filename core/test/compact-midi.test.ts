@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ByteReader } from '../src/bytes.ts';
-import { compactMidi } from '../src/sequence-formats/compact-midi.ts';
+import { compactMidi, compactMidiWithTrackCount } from '../src/sequence-formats/compact-midi.ts';
 import type { SequenceEvent } from '../src/song.ts';
-import { END, sequenceBytes } from './compact-midi-bytes.ts';
+import { countedSequenceBytes, END, sequenceBytes } from './compact-midi-bytes.ts';
 import { expectSuccess } from './expect-success.ts';
 
 function notes(events: SequenceEvent[]): [tick: number, key: number, length: number][] {
@@ -38,7 +38,7 @@ test('reads notes, running status, controls, instruments, pitch bend and tempo',
         { type: 'note', tick: 0, length: 480, key: 60, velocity: 100 },
         { type: 'note', tick: 480, length: 96, key: 62, velocity: 80 },
         { type: 'pitchBend', tick: 480, amount: 0.5 },
-        { type: 'formatSpecific', tick: 480, format: 'compact-midi', command: 0xb0, name: 'Controller 64', data: Uint8Array.of(64, 127) },
+        { type: 'control', tick: 480, control: 'sustain', value: 127 },
       ],
     },
   ]);
@@ -72,7 +72,7 @@ test('plays a loop with the count N for N + 1 times', () => {
     [
       0x00, 0xff, 0x2e, 0x00, 0xff,
       0x00, 0x90, 0x3c, 0x64, 0x10,
-      0x10, 0xff, 0x2d, 0x02, 0x00, 0x00, 0x00, 0x00, 0x0e,
+      0x10, 0xff, 0x2d, 0x02, 0x02, 0x00, 0x00, 0x00, 0x0e,
       ...END,
     ],
   ]);
@@ -81,21 +81,51 @@ test('plays a loop with the count N for N + 1 times', () => {
   assert.equal(sequence.loop, undefined);
 });
 
-test('makes a loop that repeats forever into the loop of the sequence', () => {
-  for (const count of [0x00, 0xff]) {
-    const data = sequenceBytes([
+test('uses the counter of a loop end, not the count, as the libultra player does', () => {
+  const loopWith = (count: number, counter: number) =>
+    sequenceBytes([
       [
+        0x00, 0xff, 0x2e, 0x00, 0xff,
         0x00, 0x90, 0x3c, 0x64, 0x10,
-        0x10, 0xff, 0x2e, 0x00, 0xff,
-        0x00, 0x90, 0x3e, 0x64, 0x10,
-        0x10, 0xff, 0x2d, count, 0x00, 0x00, 0x00, 0x00, 0x0e,
+        0x10, 0xff, 0x2d, count, counter, 0x00, 0x00, 0x00, 0x0e,
         ...END,
       ],
     ]);
-    const { value: sequence } = expectSuccess(compactMidi.parse(data));
-    assert.deepEqual(sequence.loop, { start: 16, end: 32 });
-    assert.deepEqual(notes(sequence.tracks[0]!.events), [[0, 60, 16], [16, 62, 16]]);
-  }
+  const played = (count: number, counter: number) => notes(expectSuccess(compactMidi.parse(loopWith(count, counter))).value.tracks[0]!.events).length;
+  assert.equal(played(0x00, 0x00), 1);
+  assert.equal(played(0x05, 0x01), 2);
+  assert.equal(played(0x01, 0x05), 6);
+});
+
+test('starts the counter of an inner loop again from its count when an outer loop plays it again', () => {
+  const data = sequenceBytes([
+    [
+      0x00, 0xff, 0x2e, 0x00, 0xff,
+      0x00, 0xff, 0x2e, 0x00, 0xff,
+      0x00, 0x90, 0x3c, 0x64, 0x10,
+      0x10, 0xff, 0x2d, 0x01, 0x02, 0x00, 0x00, 0x00, 0x0e,
+      0x00, 0xff, 0x2d, 0x01, 0x01, 0x00, 0x00, 0x00, 0x1d,
+      ...END,
+    ],
+  ]);
+  const { value: sequence } = expectSuccess(compactMidi.parse(data));
+  // The first pass plays the inner loop 3 times (its counter is 2). The second pass plays it 2 times (its count is 1). /slop
+  assert.equal(notes(sequence.tracks[0]!.events).length, 5);
+});
+
+test('makes a loop that repeats forever into the loop of the sequence', () => {
+  const data = sequenceBytes([
+    [
+      0x00, 0x90, 0x3c, 0x64, 0x10,
+      0x10, 0xff, 0x2e, 0x00, 0xff,
+      0x00, 0x90, 0x3e, 0x64, 0x10,
+      0x10, 0xff, 0x2d, 0xff, 0xff, 0x00, 0x00, 0x00, 0x0e,
+      ...END,
+    ],
+  ]);
+  const { value: sequence } = expectSuccess(compactMidi.parse(data));
+  assert.deepEqual(sequence.loop, { start: 16, end: 32 });
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [[0, 60, 16], [16, 62, 16]]);
 });
 
 test('reads the offset of a loop end without FE repeats', () => {
@@ -146,4 +176,50 @@ test('probe does not find a header whose tracks do not start after the header', 
   const data = sequenceBytes([[0x00, 0x90, 0x3c, 0x64, 0x10, ...END]]);
   new DataView(data.buffer).setUint32(0, 0x48);
   assert.equal(compactMidi.probe!(new ByteReader(data), 0), null);
+});
+
+test('takes the loop start from the position that the loop end goes back to', () => {
+  // A second loop start comes just before the loop end, as in a Banjo-Kazooie song. The loop end goes back 0x13 bytes, /slop
+  // to the position after the first loop start. /slop
+  const data = sequenceBytes([
+    [
+      0x00, 0xff, 0x2e, 0x00, 0xff,
+      0x00, 0x90, 0x3c, 0x64, 0x10,
+      0x10, 0xff, 0x2e, 0x01, 0xff,
+      0x00, 0xff, 0x2d, 0xff, 0xff, 0x00, 0x00, 0x00, 0x13,
+      ...END,
+    ],
+  ]);
+  const { value: sequence, warnings } = expectSuccess(compactMidi.parse(data));
+  assert.deepEqual(sequence.loop, { start: 0, end: 16 });
+  assert.deepEqual(warnings, []);
+});
+
+test('does not make a loop with no length, and gives a warning', () => {
+  const data = sequenceBytes([[0x00, 0xff, 0x2e, 0x00, 0xff, 0x00, 0xff, 0x2d, 0xff, 0xff, 0x00, 0x00, 0x00, 0x09, 0x00, 0x90, 0x3c, 0x64, 0x10, ...END]]);
+  const { value: sequence, warnings } = expectSuccess(compactMidi.parse(data));
+  assert.equal(sequence.loop, undefined);
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [[0, 60, 16]]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!, /loop with no length at tick 0/);
+});
+
+test('reads a header with a track count, with more than 16 tracks and empty tracks', () => {
+  const tracks = Array.from({ length: 20 }, (_, index) => (index === 3 ? [] : [0x00, 0x90, 0x30 + index, 0x64, 0x10, ...END]));
+  const data = countedSequenceBytes(tracks);
+  const { value: sequence } = expectSuccess(compactMidiWithTrackCount.parse(data));
+  assert.equal(sequence.ticksPerBeat, 384);
+  assert.equal(sequence.tracks.length, 19);
+  assert.deepEqual(notes(sequence.tracks[19 - 1]!.events), [[0, 0x30 + 19, 16]]);
+  assert.deepEqual(compactMidiWithTrackCount.probe!(new ByteReader(data), 0), { length: data.length });
+});
+
+test('the probe of the track count header refuses data that has another header', () => {
+  const counted = countedSequenceBytes([[0x00, 0x90, 0x3c, 0x64, 0x10, ...END]]);
+  const libultra = sequenceBytes([[0x00, 0x90, 0x3c, 0x64, 0x10, ...END]]);
+  assert.equal(compactMidiWithTrackCount.probe!(new ByteReader(libultra), 0), null);
+  assert.equal(compactMidi.probe!(new ByteReader(counted), 0), null);
+  // A track count of 0, and a count that is too large. /slop
+  assert.equal(compactMidiWithTrackCount.probe!(new ByteReader(Uint8Array.of(0, 0, 1, 0x80, 0, 0, 0, 0, 0, 0, 0, 0)), 0), null);
+  assert.equal(compactMidiWithTrackCount.probe!(new ByteReader(Uint8Array.of(0, 0, 1, 0x80, 0, 0, 1, 0, 0, 0, 0, 0)), 0), null);
 });

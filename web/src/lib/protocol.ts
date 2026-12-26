@@ -63,9 +63,15 @@ export interface Commands {
 
 export type Command = keyof Commands;
 
-export type Request = { [K in Command]: { id: number; cmd: K; args: Commands[K]['args'] } }[Command];
+/** The commands of a worker: each command's arguments and result. Each worker has an "init" command. /slop */
+export type CommandSet<C> = { [K in keyof C]: { args: unknown; result: unknown } } & { init: { args: Record<string, never>; result: unknown } };
 
-export type Reply =
-  | { id: number; ok: true; result: Commands[Command]['result'] }
+export type RequestOf<C extends CommandSet<C>> = { [K in keyof C & string]: { id: number; cmd: K; args: C[K]['args'] } }[keyof C & string];
+
+export type ReplyOf<C extends CommandSet<C>> =
+  | { id: number; ok: true; result: C[keyof C]['result'] }
   /** fatal: the WebAssembly module trapped, and the worker must be replaced. */
   | { id: number; ok: false; error: string; fatal: boolean };
+
+export type Request = RequestOf<Commands>;
+export type Reply = ReplyOf<Commands>;

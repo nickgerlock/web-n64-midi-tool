@@ -14,8 +14,6 @@
     { idle: 'Load a ROM to view tracks.', loading: 'Reading tracks…', failed: 'Unable to read tracks from current ROM.' }[session.tracksStatus],
   );
   const canExport = $derived(session.songs.length > 0 && !session.busy);
-
-  const entryOf = (label: string) => label.split(' ', 1)[0];
 </script>
 
 {#snippet statCell(text: string, title: string)}
@@ -56,7 +54,7 @@
             <td class="mono">{songNumber(song.index)}</td>
             <td class="mono dim">
               {#if song.source === 'sfx'}<span class="tag">SFX</span>{/if}
-              {entryOf(song.label)}
+              {song.entry}
             </td>
             {#if song.stats === 'pending'}
               {@render statCell('…', 'Reading…')}

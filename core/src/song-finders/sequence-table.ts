@@ -1,7 +1,7 @@
 import { ByteReader, hex } from '../bytes.ts';
 import { failure, success, type Result } from '../result.ts';
 import type { Rom } from '../rom.ts';
-import type { FoundSong, SongFinder } from './song-finder.ts';
+import type { Container, FoundSong, SongFinder } from './song-finder.ts';
 
 /** Where a sequence table is in the ROM, and how its entries are stored. /slop */
 export interface SequenceTableLocation {
@@ -14,13 +14,7 @@ export interface SequenceTableLocation {
    * The data that holds the table, if the table is not directly in the ROM. For example, the decompressed bytes of a /slop
    * compressed file. The entries still give positions in the ROM. /slop
    */
-  container?: TableContainer;
-}
-
-export interface TableContainer {
-  bytes: Uint8Array;
-  /** A description for messages, for example "the Yaz0 file at 0xA62D40". /slop */
-  description: string;
+  container?: Container;
 }
 
 /** How the entries of one kind of sequence table are stored. /slop */
@@ -61,6 +55,8 @@ export interface SequenceTableOptions<P> {
   params: (table: ReadSequenceTable) => Result<(entry: SequenceTableEntry) => P>;
   /** Gives true for entries that the finder must not give as songs. /slop */
   skip?: (entry: SequenceTableEntry) => boolean;
+  /** Gives true for entries that have the sound effects of the game, not music. /slop */
+  soundEffects?: (entry: SequenceTableEntry) => boolean;
 }
 
 /**
@@ -90,6 +86,7 @@ export function sequenceTable<P>(options: SequenceTableOptions<P>): SongFinder<P
         }
         songs.push({
           name: `Sequence ${entry.index}`,
+          ...(options.soundEffects?.(entry) && { soundEffects: true }),
           sequences: [{ offset: entry.offset, ...(entry.length !== undefined && { length: entry.length }), params: paramsFor.value(entry) }],
         });
       }

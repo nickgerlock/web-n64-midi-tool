@@ -212,6 +212,7 @@ export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFin
       );
     },
     skip: (entry) => entry.index === 0 && !options.includeSoundEffects,
+    soundEffects: (entry) => entry.index === 0,
   });
 }
 

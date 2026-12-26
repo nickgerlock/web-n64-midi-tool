@@ -13,6 +13,7 @@ const CONTROLLER_NUMBERS = {
   // The General MIDI 2 sound controllers for vibrato rate and vibrato delay. /slop
   vibratoRate: 76,
   vibratoDelay: 78,
+  sustain: 64,
 } as const satisfies Record<ControlName, number>;
 
 const DEFAULT_BEATS_PER_MINUTE = 120;

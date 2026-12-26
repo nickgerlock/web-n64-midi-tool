@@ -10,6 +10,29 @@
 <div id="options-panel" class="options-block">
   <h3>Options</h3>
   <div class="options">
+    {#if session.engineChoice === 'nick64'}
+      <label><input type="checkbox" bind:checked={session.nick64Options.groupByInstrument}> Group by instrument</label>
+      <label>
+        Loop count
+        <input type="number" min="1" max="99" title="Loop count" bind:value={session.nick64Options.loopCount}>
+      </label>
+      <label>
+        Sustain Pedal Output
+        <select bind:value={session.nick64Options.sustainPedal}>
+          <option value="controller">Use Sustain (MIDI CC64)</option>
+          <option value="extendNotes">Extend Notes</option>
+        </select>
+      </label>
+      {#if session.nick64HasSfx}
+        <label>
+          <input
+            type="checkbox"
+            disabled={session.busy}
+            bind:checked={() => session.options.showSfx, (show) => session.setShowSfx(show)}
+          >Include sound effect sequences
+        </label>
+      {/if}
+    {:else}
     {#if shown('separateByInstrument')}
       <label><input type="checkbox" bind:checked={session.options.separateByInstrument}> Separate by instrument</label>
     {/if}
@@ -47,6 +70,7 @@
           bind:checked={() => session.options.showSfx, (show) => session.setShowSfx(show)}
         >Show SFX sequences
       </label>
+    {/if}
     {/if}
   </div>
 </div>

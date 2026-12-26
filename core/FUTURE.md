@@ -69,3 +69,19 @@ The ambience sequence of Majora's Mask (sequence 1) ends at once if port 0 is no
 A legato note continues the previous note of its track. When the grouping puts the notes of two layers on one track, /slop
 a legato note can follow a note of the other layer. Super Mario 64 and Mario Kart 64 have no legato notes, so the /slop
 grouping does not handle this yet. /slop
+
+## A faster search for Banjo-Tooie songs /slop
+
+The compressed files of Banjo-Tooie have no magic word, so `compressedFiles(banjoTooieRareZip)` tries to decompress /slop
+data at each position of the ROM. The search takes about 2.4 seconds. The other games take less than 1 second. /slop
+Possible changes: /slop
+- Find the file table of the game, and decompress only the files in it. /slop
+- Stop the decompression early, when the first bytes of the output cannot be a compact MIDI header. /slop
+
+## Compressed files that a scan cannot find /slop
+
+Some compression schemes have no header, so `compressedFiles` cannot find their files by a scan. These games need a /slop
+locator that reads the file table of the game, then the same inner finder: /slop
+- Snowboard Kids 2 (Racdym LZ) and NFL Blitz 2001: there are prototype finders in the notes of the SNG work. /slop
+- The Williams games (San Francisco Rush, Rush 2, California Speed): the Williams LZSS data has no header and no end /slop
+  that a probe can find fast. /slop

@@ -10,7 +10,8 @@ import { Engine, EngineError } from './engine.ts';
 import { makeZip } from './zip.ts';
 import { readHeader, guessGame, matchChecksum, findSfxEntry, type RomHeader } from './rom.ts';
 import { describeFormat, visibleOptions } from './formats.ts';
-import type { ExportKind, ExportOptions, ExportedFile, GameEntry, SongStats } from './protocol.ts';
+import type { Commands, ExportKind, ExportOptions, ExportedFile, GameEntry, SongStats } from './protocol.ts';
+import type { Nick64Commands, Nick64Listing, Nick64Options } from './nick64-protocol.ts';
 
 export interface Rom {
   name: string;
@@ -21,6 +22,9 @@ export interface Rom {
 /** How the game entry was chosen. */
 export type Match = 'known' | 'guessed' | 'manual';
 
+/** The backend that reads the ROM: core/ (Nick64), or the WebAssembly build of N64MidiTool (legacy). /slop */
+export type EngineChoice = 'nick64' | 'legacy';
+
 export interface Song {
   /** From the ROM's music entry, or its "(Binary FX)" entry. */
   source: 'music' | 'sfx';
@@ -28,6 +32,8 @@ export interface Song {
   index: number;
   /** "ADDR:SIZE[:EXTRA...]", followed by the ini's song name if it has one. */
   label: string;
+  /** The text of the Entry column: where the song is in the ROM. /slop */
+  entry: string;
   /** 'pending' until read in the background; 'none' when the song has no MIDI output. */
   stats: SongStats | 'pending' | 'none';
 }
@@ -47,10 +53,12 @@ const hex = (i: number) => i.toString(16).toUpperCase().padStart(2, '0');
 /** 26 -> "26 (0x1A)": decimal, then hex. */
 export const songNumber = (i: number) => `${i} (0x${hex(i)})`;
 const rowLabel = (s: Song) => `${s.source === 'sfx' ? 'SFX ' : 'Song '}${songNumber(s.index)}`;
+const romBaseName = (name: string) => safeName(name.replace(/\.[^.]*$/, ''));
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Session {
+  engineChoice = $state<EngineChoice>('nick64');
   // $state.raw: replaced as a whole, never changed in place (and too big to be worth tracking deeply).
   games = $state.raw<GameEntry[]>([]);
   rom = $state.raw<Rom | null>(null);
@@ -69,6 +77,13 @@ export class Session {
   pickerOpen = $state(false);
   gameFilter = $state('');
 
+  /** Nick64: the profiles that found songs in the ROM, and all songs, also the sound effects. /slop */
+  nick64Profiles = $state.raw<Nick64Listing['profiles']>([]);
+  #nick64Songs: Song[] = [];
+  nick64Options = $state<Nick64Options>({ groupByInstrument: true, loopCount: 1, sustainPedal: 'extendNotes' });
+  /** Nick64: true if the ROM has sound effect sequences. /slop */
+  nick64HasSfx = $state(false);
+
   options = $state<OptionValues>({
     separateByInstrument: false,
     writeOutLoops: false,
@@ -84,18 +99,45 @@ export class Session {
   /** Which options the original shows for this format; with no game, only "debug text". */
   visible = $derived(this.game ? visibleOptions(this.game.type) : null);
 
-  #engine = new Engine();
+  #legacyEngine: Engine<Commands> | null = null;
+  #nick64 = new Engine<Nick64Commands>(() => new Worker(new URL('../nick64-worker.ts', import.meta.url), { type: 'module' }));
   #nextLogId = 1;
   #loadToken = 0; // a newer loadSongs() makes older ones stop
   #statsRun = 0; // likewise for fillStats()
 
+  /** The legacy engine starts when it is first used, so that the page loads its WebAssembly module only if necessary. /slop */
+  get #engine(): Engine<Commands> {
+    this.#legacyEngine ??= new Engine<Commands>(() => new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' }));
+    return this.#legacyEngine;
+  }
+
   async start() {
+    if (this.engineChoice === 'legacy') await this.#startLegacy();
+  }
+
+  async #startLegacy() {
+    if (this.games.length) return;
     try {
       const { games } = await this.#engine.ready;
       this.games = games;
       this.log(`Ready: ${games.length} games in the database.`);
     } catch (err) {
       this.log(`Could not start the converter: ${(err as Error).message}`, 'error');
+    }
+  }
+
+  /** The "Extraction Engine" switch. If a ROM is open, the new engine reads it again. /slop */
+  async setEngine(choice: EngineChoice) {
+    if (this.busy || choice === this.engineChoice) return;
+    this.engineChoice = choice;
+    this.songs = [];
+    this.#statsRun++;
+    if (choice === 'legacy') {
+      await this.#startLegacy();
+      if (this.rom) this.#detectGame();
+    } else {
+      this.pickerOpen = false;
+      if (this.rom) await this.#loadNick64Songs();
     }
   }
 
@@ -121,8 +163,16 @@ export class Session {
     const header = readHeader(bytes);
     this.rom = { name: file.name, bytes, header };
     this.gameFilter = '';
+    if (this.engineChoice === 'nick64') {
+      await this.#loadNick64Songs();
+      return;
+    }
+    await this.#startLegacy();
+    this.#detectGame();
+  }
 
-    if (!this.games.length) this.games = (await this.#engine.ready).games;
+  #detectGame() {
+    const header = this.rom!.header;
     const known = matchChecksum(header, this.games);
     const guess = known >= 0 ? known : guessGame(header, this.games);
     if (guess >= 0) {
@@ -174,6 +224,44 @@ export class Session {
   // -------------------------------------------------------------------------
   // Songs
   // -------------------------------------------------------------------------
+  async #loadNick64Songs() {
+    const token = ++this.#loadToken;
+    const rom = this.rom;
+    this.songs = [];
+    this.#nick64Songs = [];
+    this.nick64Profiles = [];
+    this.nick64HasSfx = false;
+    if (!rom) return;
+    this.tracksStatus = 'loading';
+    try {
+      const listing = await this.#nick64.call('loadRom', { bytes: rom.bytes.slice(), name: rom.name });
+      if (token !== this.#loadToken) return;
+      for (const warning of listing.warnings) this.log(warning, 'warn');
+      this.nick64Profiles = listing.profiles;
+      this.#nick64Songs = listing.songs.map((song, index) => ({
+        source: song.soundEffects ? 'sfx' : 'music',
+        index,
+        label: song.name,
+        entry: song.location,
+        stats: 'pending',
+      }));
+      this.nick64HasSfx = listing.songs.some((song) => song.soundEffects);
+      for (const profile of listing.profiles) this.log(`${profile.description}: ${profile.songCount} tracks`);
+      this.#showNick64Songs();
+      this.tracksStatus = listing.songs.length ? 'idle' : 'failed';
+    } catch (err) {
+      if (token !== this.#loadToken) return;
+      this.tracksStatus = 'failed';
+      this.log(`Error reading tracks: ${(err as Error).message}`, 'error');
+    }
+  }
+
+  /** Shows the Nick64 songs, without the sound effects if "Show SFX sequences" is off. /slop */
+  #showNick64Songs() {
+    this.songs = this.#nick64Songs.filter((song) => this.options.showSfx || song.source !== 'sfx');
+    this.#fillStats();
+  }
+
   async #loadSongs({ quiet = false } = {}) {
     const token = ++this.#loadToken;
     this.songs = [];
@@ -225,6 +313,10 @@ export class Session {
   /** The "Show SFX sequences" checkbox. */
   async setShowSfx(show: boolean) {
     this.options.showSfx = show;
+    if (this.engineChoice === 'nick64') {
+      if (!this.busy) this.#showNick64Songs();
+      return;
+    }
     if (this.busy || this.sfxIndex < 0 || !this.rom) return;
     const music = this.songs.filter((s) => s.source !== 'sfx');
     if (!show) {
@@ -255,6 +347,14 @@ export class Session {
       if (s.stats !== 'pending') continue;
       while (this.busy && run === this.#statsRun) await sleep(150); // exports go first
       if (run !== this.#statsRun) return;
+      if (this.engineChoice === 'nick64') {
+        try {
+          s.stats = (await this.#nick64.call('songStats', { index: s.index })) ?? 'none';
+        } catch {
+          s.stats = 'none';
+        }
+        continue;
+      }
       const gameIndex = s.source === 'sfx' ? this.sfxIndex : this.gameIndex;
       try {
         s.stats = (await this.#engine.call('songStats', { gameIndex, index: s.index })) ?? 'none';
@@ -282,8 +382,23 @@ export class Session {
   // Export
   // -------------------------------------------------------------------------
 
+  async #exportNick64Song(s: Song, kind: ExportKind): Promise<ExportedFile[]> {
+    const options = { ...this.nick64Options, loopCount: Math.max(1, Number(this.nick64Options.loopCount) || 1) };
+    try {
+      const res = await this.#nick64.call('exportSong', { index: s.index, kind, options });
+      if (res.messages.trim()) {
+        this.log(res.messages.trim().split('\n').map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'warn');
+      }
+      return res.files;
+    } catch (err) {
+      this.log((err as Error).message.split('\n').map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'error');
+      return [];
+    }
+  }
+
   /** Exports one row; on a crash, restarts the engine and reloads the ROM. */
   async #exportSong(s: Song, kind: ExportKind, retried = false): Promise<ExportedFile[]> {
+    if (this.engineChoice === 'nick64') return this.#exportNick64Song(s, kind);
     const gameIndex = s.source === 'sfx' ? this.sfxIndex : this.gameIndex;
     try {
       const res = await this.#engine.call('exportSong', {
@@ -330,8 +445,8 @@ export class Session {
   }
 
   async exportAll(kind: ExportKind) {
-    const game = this.game;
-    if (this.busy || !game || !this.songs.length) return;
+    const zipName = this.engineChoice === 'nick64' ? (this.rom ? romBaseName(this.rom.name) : null) : this.game ? safeName(this.game.name) : null;
+    if (this.busy || !zipName || !this.songs.length) return;
     this.busy = true;
     const rows = this.songs.slice();
     const all: ExportedFile[] = [];
@@ -348,7 +463,7 @@ export class Session {
         this.log('Nothing was exported.', 'warn');
         return;
       }
-      download(makeZip(all), `${safeName(game.name)}${kind === 'raw' ? ' (raw)' : ''}.zip`);
+      download(makeZip(all), `${zipName}${kind === 'raw' ? ' (raw)' : ''}.zip`);
       this.log(`Exported ${all.length} files from ${rows.length} entries${empty ? ` (${empty} produced nothing)` : ''}.`);
     } finally {
       setTimeout(() => { this.progress = null; }, 800);
@@ -358,7 +473,7 @@ export class Session {
 }
 
 function toSongs(listing: { label: string }[], source: Song['source']): Song[] {
-  return listing.map((s, index) => ({ source, index, label: s.label, stats: 'pending' }));
+  return listing.map((s, index) => ({ source, index, label: s.label, entry: s.label.split(' ', 1)[0], stats: 'pending' }));
 }
 
 function download(blob: Blob, name: string) {

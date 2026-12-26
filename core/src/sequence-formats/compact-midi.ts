@@ -17,22 +17,77 @@ import { combineTrackLoops, type TrackWithLoop } from './track-loops.ts';
  * - Meta events 0x2E and 0x2D are the start and end of a loop. /slop
  * - The bytes FE hh ll cc repeat cc bytes from hhll bytes before the FE. FE FE is one FE byte. /slop
  */
-export const compactMidi: StaticSequenceFormat = {
-  id: 'compact-midi',
-  probe(data, at) {
-    if (!hasPossibleHeader(data, at)) return null;
-    const decoded = decode(new ByteReader(data.bytes.subarray(at)));
-    return decoded.ok ? { length: decoded.value.length } : null;
-  },
-  parse(data) {
-    const decoded = decode(new ByteReader(data));
-    return decoded.ok ? success(decoded.value.sequence, decoded.warnings) : failure(decoded.error, decoded.warnings);
-  },
-};
+export const compactMidi: StaticSequenceFormat = compactMidiFormat('compact-midi', {
+  trackOffsetsAt: 0,
+  ticksPerBeatAt: 0x40,
+  trackCount: (data, at) => (at + LIBULTRA_HEADER_SIZE <= data.length ? LIBULTRA_TRACK_COUNT : null),
+});
 
-const HEADER_SIZE = 0x44;
-const TRACK_COUNT = 16;
+/**
+ * Compact MIDI with a different header, as in Banjo-Tooie: the ticks per beat (u32), the number of tracks (u32), /slop
+ * then the offset of each track (u32). Banjo-Tooie songs have up to 32 tracks. An offset of 0 means that there is no track. /slop
+ * The tracks are the same as in `compactMidi`. /slop
+ */
+export const compactMidiWithTrackCount: StaticSequenceFormat = compactMidiFormat('compact-midi-track-count', {
+  trackOffsetsAt: 8,
+  ticksPerBeatAt: 0,
+  trackCount(data, at) {
+    if (at + 8 > data.length) return null;
+    const count = data.u32(at + 4);
+    return count === 0 || count > MAX_COUNTED_TRACKS || at + 8 + count * 4 > data.length ? null : count;
+  },
+});
+
+interface Header {
+  ticksPerBeat: number;
+  /** The offset of each track from the start of the sequence, or 0 if there is no track. /slop */
+  trackOffsets: number[];
+  /** The number of bytes in the header. /slop */
+  size: number;
+}
+
+/** Where the fields of a header are, from the start of the header. The track offsets are consecutive u32 words. /slop */
+interface HeaderLayout {
+  trackOffsetsAt: number;
+  ticksPerBeatAt: number;
+  /** The number of tracks of the header at `at`. Gives null if the data is too short for the header. /slop */
+  trackCount(data: ByteReader, at: number): number | null;
+}
+
+/** The number of bytes in the header, from the start of the header to the end of its last field. /slop */
+function headerSize(layout: HeaderLayout, trackCount: number): number {
+  return Math.max(layout.trackOffsetsAt + trackCount * 4, layout.ticksPerBeatAt + 4);
+}
+
+function readHeader(data: ByteReader, at: number, layout: HeaderLayout): Header | null {
+  const count = layout.trackCount(data, at);
+  if (count === null) return null;
+  const trackOffsets = Array.from({ length: count }, (_, track) => data.u32(at + layout.trackOffsetsAt + track * 4));
+  return { ticksPerBeat: data.u32(at + layout.ticksPerBeatAt), trackOffsets, size: headerSize(layout, count) };
+}
+
+function compactMidiFormat(id: string, layout: HeaderLayout): StaticSequenceFormat {
+  return {
+    id,
+    probe(data, at) {
+      if (!hasPossibleHeader(data, at, layout)) return null;
+      const decoded = decode(new ByteReader(data.bytes.subarray(at)), layout);
+      return decoded.ok ? { length: decoded.value.length } : null;
+    },
+    parse(data) {
+      const decoded = decode(new ByteReader(data), layout);
+      return decoded.ok ? success(decoded.value.sequence, decoded.warnings) : failure(decoded.error, decoded.warnings);
+    },
+  };
+}
+
+const LIBULTRA_HEADER_SIZE = 0x44;
+const LIBULTRA_TRACK_COUNT = 16;
+/** A header with a track count that is larger than this is not a real header. /slop */
+const MAX_COUNTED_TRACKS = 64;
 const MAX_TICKS_PER_BEAT = 0x7fff;
+/** The loop counter that repeats a loop forever. /slop */
+const FOREVER = 0xff;
 /** A track with more events than this is not a real track, for example a loop that does not end. /slop */
 const MAX_EVENTS_PER_TRACK = 500_000;
 
@@ -41,6 +96,7 @@ const CONTROLS = {
   7: 'volume',
   10: 'pan',
   11: 'expression',
+  64: 'sustain',
   91: 'reverb',
   93: 'chorus',
 } as const satisfies Record<number, ControlName>;
@@ -48,19 +104,22 @@ const CONTROLS = {
 /**
  * A fast test of the header. It does not read the tracks. /slop
  * The first track must start immediately after the header, and all tracks must start in the data. /slop
+ * The scan calls this test at each position of the ROM, so it does not make objects. /slop
  */
-function hasPossibleHeader(data: ByteReader, at: number): boolean {
-  if (at + HEADER_SIZE > data.length) return false;
-  const ticksPerBeat = data.u32(at + 0x40);
+function hasPossibleHeader(data: ByteReader, at: number, layout: HeaderLayout): boolean {
+  const count = layout.trackCount(data, at);
+  if (count === null) return false;
+  const ticksPerBeat = data.u32(at + layout.ticksPerBeatAt);
   if (ticksPerBeat === 0 || ticksPerBeat > MAX_TICKS_PER_BEAT) return false;
+  const size = headerSize(layout, count);
   let first = Infinity;
-  for (let track = 0; track < TRACK_COUNT; track++) {
-    const offset = data.u32(at + track * 4);
+  for (let track = 0; track < count; track++) {
+    const offset = data.u32(at + layout.trackOffsetsAt + track * 4);
     if (offset === 0) continue;
-    if (offset < HEADER_SIZE || at + offset >= data.length) return false;
+    if (offset < size || at + offset >= data.length) return false;
     first = Math.min(first, offset);
   }
-  return first === HEADER_SIZE;
+  return first === size;
 }
 
 interface Decoded {
@@ -72,17 +131,17 @@ interface Decoded {
 /** Tempo changes stay in their track until the loops of the tracks are combined. /slop */
 type TrackEvent = SequenceEvent | ({ type: 'tempo' } & TempoChange);
 
-function decode(data: ByteReader): Result<Decoded> {
+function decode(data: ByteReader, layout: HeaderLayout): Result<Decoded> {
   const warnings = new WarningList();
-  if (data.length < HEADER_SIZE) return failure('The data is too short for a compact MIDI header');
+  const header = readHeader(data, 0, layout);
+  if (!header) return failure('The data is too short for a compact MIDI header');
 
   const read: TrackWithLoop<TrackEvent>[] = [];
   const names: string[] = [];
-  let length = HEADER_SIZE;
+  let length = header.size;
 
   try {
-    for (let index = 0; index < TRACK_COUNT; index++) {
-      const offset = data.u32(index * 4);
+    for (const [index, offset] of header.trackOffsets.entries()) {
       if (offset === 0) continue;
       const track = readTrack(data, offset, index, warnings);
       if (!track.ok) return failure(`Track ${index + 1}: ${track.error}`, warnings.list());
@@ -107,7 +166,7 @@ function decode(data: ByteReader): Result<Decoded> {
   }));
 
   const sequence: Sequence = {
-    ticksPerBeat: data.u32(0x40),
+    ticksPerBeat: header.ticksPerBeat,
     tempo: tempo.sort((a, b) => a.tick - b.tick),
     tracks,
     ...(combined.loop && { loop: combined.loop }),
@@ -122,12 +181,14 @@ interface ReadTrack extends TrackWithLoop<TrackEvent> {
 
 /**
  * Reads one track, and writes out its loops that do not repeat forever. /slop
- * A loop end with the count N goes back N times, so the loop plays N + 1 times. A count of 0 or 0xFF repeats forever. /slop
+ * A loop end has two counts: the count of the data, then the counter. The rules are the rules of the libultra player /slop
+ * (cseq.c). A counter of N goes back N times, so the loop plays N + 1 times. A counter of 0xFF repeats forever. /slop
+ * A counter of 0 does not go back. When a loop is done, the counter starts again from the count of the data. /slop
  */
 function readTrack(data: ByteReader, offset: number, index: number, warnings: WarningList): Result<ReadTrack> {
   const input = new TrackInput(data, offset);
   const events: TrackEvent[] = [];
-  const loopStarts: number[] = [];
+  const loopStarts: LoopStart[] = [];
   const timesLeft = new Map<number, number>();
   const channels = new Set<number>();
   let loop: ReadTrack['loop'];
@@ -190,23 +251,23 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
         } else if (type === 0x2e) {
           input.byte();
           input.byte();
-          loopStarts.push(tick);
+          loopStarts.push({ tick, position: input.position });
         } else if (type === 0x2d) {
-          const loopCount = input.byte();
-          input.byte();
+          const count = input.byte();
+          const counter = input.byte();
           const back = input.unencodedU32();
-          const start = loopStarts.pop() ?? 0;
-          if (loopCount === 0 || loopCount === 0xff) {
-            loop ??= { start, end: tick };
+          const marker = popLoopStart(loopStarts, input.position - back);
+          const start = marker?.tick ?? 0;
+          const key = input.position;
+          const left = timesLeft.get(key) ?? counter;
+          if (left === FOREVER) {
+            if (start < tick) loop ??= { start, end: tick };
+            else warnings.add(`Track ${index + 1}: it has a loop with no length at tick ${tick}. The track does not loop there.`);
+          } else if (left > 0 && input.jumpBack(back)) {
+            timesLeft.set(key, left - 1);
+            if (marker) loopStarts.push(marker);
           } else {
-            const key = input.position;
-            const left = timesLeft.get(key) ?? loopCount;
-            if (left > 0 && input.jumpBack(back)) {
-              timesLeft.set(key, left - 1);
-              loopStarts.push(start);
-            } else {
-              timesLeft.delete(key);
-            }
+            timesLeft.set(key, count);
           }
         } else if (type === 0x2f) {
           if (channels.size > 1) {
@@ -222,6 +283,24 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
     }
   }
   return failure(`it has more than ${MAX_EVENTS_PER_TRACK} events`);
+}
+
+interface LoopStart {
+  tick: number;
+  /** The track position after the loop start event. /slop */
+  position: number;
+}
+
+/**
+ * Removes and gives the loop start that a loop end goes back to: the start at the position of the jump. /slop
+ * Starts after it are removed too, because the loop end skips them. If no start has that position, it is the last start. /slop
+ * Banjo-Kazooie has a song with a second loop start just before the end of a loop (Banjo-Kazooie at 0xD2A4E0, track 8). /slop
+ */
+function popLoopStart(starts: LoopStart[], target: number): LoopStart | undefined {
+  const index = starts.findLastIndex((start) => start.position === target);
+  if (index < 0) return starts.pop();
+  const [marker] = starts.splice(index);
+  return marker;
 }
 
 /**

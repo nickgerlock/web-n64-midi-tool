@@ -59,7 +59,18 @@
     </span>
   </label>
 
-  {#if session.rom}
+  {#if session.rom && session.engineChoice === 'nick64'}
+    <dl id="rom-info" class="info">
+      <dt>Format</dt>
+      <dd class="prose">
+        {#each session.nick64Profiles as profile (profile.description)}
+          <div>{profile.description} ({profile.songCount})</div>
+        {:else}
+          —
+        {/each}
+      </dd>
+    </dl>
+  {:else if session.rom}
     <dl id="rom-info" class="info">
       <dt>ROM detected</dt>
       <dd>

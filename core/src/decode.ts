@@ -32,7 +32,7 @@ export function decodeSong<P>(
   const label = (index: number) => (found.sequences.length > 1 ? `Sequence ${index + 1}: ` : '');
   for (const [index, sequence] of found.sequences.entries()) {
     const end = sequence.length === undefined ? undefined : sequence.offset + sequence.length;
-    const data = rom.bytes.subarray(sequence.offset, end);
+    const data = (sequence.container?.bytes ?? rom.bytes).subarray(sequence.offset, end);
     const parsed = format.parse ? format.parse(data, sequence.params) : loadAndRender(format.load(data, sequence.params), programOptions);
     warnings.push(...parsed.warnings.map((warning) => label(index) + warning));
     if (!parsed.ok) return failure(label(index) + parsed.error, warnings);

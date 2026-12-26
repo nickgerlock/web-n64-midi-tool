@@ -1,7 +1,9 @@
 import { success, type Result } from './result.ts';
+import { sustainedEnd } from './sustain.ts';
 import {
   CONTROL_DEFAULTS,
   DEFAULT_PITCH_BEND_RANGE,
+  sequenceEnd,
   type ControlName,
   type NoteEvent,
   type Sequence,
@@ -16,6 +18,8 @@ import {
  * A note goes on an extra track of its instrument when it cannot share a MIDI channel with the notes that sound with it: /slop
  * - A note on the same key sounds. This includes doubled notes: the same key at the same tick on two tracks. /slop
  * - A setting that applies to the full channel is different while the two notes sound: the pitch bend, or a control. /slop
+ *   A note sounds until the sustain pedal of its track releases it, so a note that the pedal holds cannot share a /slop
+ *   channel with a note that the pedal of another track does not hold. /slop
  *   A pan or a volume that does not change during a note is a value of that note, so it does not make an extra track. /slop
  * Echoes go on their own tracks, one for each instrument and delay. See findEchoes. /slop
  *
@@ -65,6 +69,7 @@ const STATE_KINDS: readonly StateKind[] = [
   'modulation',
   'vibratoRate',
   'vibratoDelay',
+  'sustain',
   'pitchBend',
 ];
 
@@ -80,6 +85,7 @@ type SourceState = Record<StateKind, Change[]>;
 
 interface SourceNote {
   note: NoteEvent;
+  /** The tick where the note stops sounding. If the sustain pedal holds the note, this is after the end of the note. /slop */
   end: number;
   /** The index of the input track. /slop */
   source: number;
@@ -93,7 +99,9 @@ interface SourceNote {
 /** All notes of the sequence with their instrument and the state of their track, in order of start. /slop */
 function sourceNotes(sequence: Sequence): SourceNote[] {
   const notes: SourceNote[] = [];
+  const limit = sequenceEnd(sequence);
   sequence.tracks.forEach((track, source) => {
+    const trackNotes: SourceNote[] = [];
     const pitchBendRange = track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE;
     const state = Object.fromEntries(STATE_KINDS.map((kind) => [kind, [] as Change[]])) as SourceState;
     let program: number | undefined;
@@ -106,7 +114,7 @@ function sourceNotes(sequence: Sequence): SourceNote[] {
         program = event.program;
         bank = event.bank;
       } else if (event.type === 'note') {
-        notes.push({
+        trackNotes.push({
           note: event,
           end: event.tick + event.length,
           source,
@@ -118,6 +126,8 @@ function sourceNotes(sequence: Sequence): SourceNote[] {
         });
       }
     }
+    for (const note of trackNotes) note.end = sustainedEnd(note.end, state.sustain, limit);
+    notes.push(...trackNotes);
   });
   return notes.sort(byStart);
 }
@@ -298,7 +308,9 @@ function laneTrack(lane: SourceNote[], name: string): Track {
         }
       }
       changes.push({ kind, change: { tick: note.note.tick, value } });
-      for (const change of changesDuring(note.state[kind], note.note.tick, note.end)) changes.push({ kind, change });
+      // The pedal release that stops a held note is at the end of the note, so it must stay too. /slop
+      const end = kind === 'sustain' ? note.end + 1 : note.end;
+      for (const change of changesDuring(note.state[kind], note.note.tick, end)) changes.push({ kind, change });
     }
     noteEvents.push(output);
   });

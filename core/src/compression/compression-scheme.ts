@@ -15,8 +15,11 @@ export interface Decompressed {
 /** One kind of compressed data: how to recognize it, and how to decompress it. /slop */
 export interface CompressionScheme {
   id: string;
-  /** Finds out if compressed data of this scheme starts at `at`. If not, gives null. /slop */
-  probe(data: ByteReader, at: number): CompressionProbeResult | null;
+  /**
+   * Finds out if compressed data of this scheme starts at `at`. If not, gives null. /slop
+   * A scheme that has no header (for example, no magic word) does not have this method. /slop
+   */
+  probe?(data: ByteReader, at: number): CompressionProbeResult | null;
   /** Decompresses the data that starts at the start of `data`. /slop */
   decompress(data: Uint8Array): Result<Decompressed>;
 }

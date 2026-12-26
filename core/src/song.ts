@@ -86,7 +86,7 @@ export interface InstrumentEvent {
  * - `vibratoRate`: the speed of vibrato (64 is the default speed of the instrument). /slop
  * - `vibratoDelay`: the time before vibrato starts in a note (64 is the default time of the instrument). /slop
  */
-export type ControlName = 'volume' | 'pan' | 'expression' | 'reverb' | 'chorus' | 'modulation' | 'vibratoRate' | 'vibratoDelay';
+export type ControlName = 'volume' | 'pan' | 'expression' | 'reverb' | 'chorus' | 'modulation' | 'vibratoRate' | 'vibratoDelay' | 'sustain';
 
 /** The value of a control before the first change on its track. These are the General MIDI start values. /slop */
 export const CONTROL_DEFAULTS = {
@@ -98,6 +98,7 @@ export const CONTROL_DEFAULTS = {
   modulation: 0,
   vibratoRate: 64,
   vibratoDelay: 64,
+  sustain: 0,
 } as const satisfies Record<ControlName, number>;
 
 /** The pitch bend range of a track that does not set one, in semitones. /slop */

@@ -160,3 +160,7 @@ tr.sfx td { background: color-mix(in srgb, var(--warn) 4%, transparent); }
 
 .options-block { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .options-block h3 { font-size: 14px; margin: 0 0 10px; }
+
+.engine-choice { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; margin: 0 0 16px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 4px; }
+.engine-choice legend { color: var(--dim); font-size: 13px; padding: 0 4px; }
+.engine-choice label { display: flex; align-items: center; gap: 6px; }

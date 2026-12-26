@@ -1,7 +1,7 @@
-// The page's side of the converter worker: sends commands, matches replies to
-// them, and replaces the worker when the WebAssembly module traps.
+// The page's side of a worker: sends commands, matches replies to them, and /slop
+// replaces the worker when the WebAssembly module traps. /slop
 
-import type { Command, Commands, Reply, Request } from './protocol.ts';
+import type { CommandSet, ReplyOf, RequestOf } from './protocol.ts';
 
 export class EngineError extends Error {
   /** The module trapped; restart() the engine before using it again. */
@@ -21,21 +21,24 @@ interface Pending {
   reject: (err: EngineError) => void;
 }
 
-export class Engine {
-  /** Resolves to the game list once the worker has started. */
-  ready: Promise<Commands['init']['result']>;
+export class Engine<C extends CommandSet<C>> {
+  /** Resolves to the result of "init" once the worker has started. /slop */
+  ready: Promise<C['init']['result']>;
 
+  #createWorker: () => Worker;
   #worker!: Worker;
   #nextId = 1;
   #pending = new Map<number, Pending>();
 
-  constructor() {
+  /** `createWorker` must call `new Worker(new URL(...))` itself, so that Vite finds and bundles the worker. /slop */
+  constructor(createWorker: () => Worker) {
+    this.#createWorker = createWorker;
     this.ready = this.#start();
   }
 
   #start() {
-    this.#worker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
-    this.#worker.onmessage = (e: MessageEvent<Reply>) => {
+    this.#worker = this.#createWorker();
+    this.#worker.onmessage = (e: MessageEvent<ReplyOf<C>>) => {
       const reply = e.data;
       const p = this.#pending.get(reply.id);
       if (!p) return;
@@ -47,11 +50,11 @@ export class Engine {
     return this.call('init', {});
   }
 
-  call<K extends Command>(cmd: K, args: Commands[K]['args']): Promise<Commands[K]['result']> {
+  call<K extends keyof C & string>(cmd: K, args: C[K]['args']): Promise<C[K]['result']> {
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve: resolve as (result: unknown) => void, reject });
-      this.#worker.postMessage({ id, cmd, args } as Request);
+      this.#worker.postMessage({ id, cmd, args } as RequestOf<C>);
     });
   }
 

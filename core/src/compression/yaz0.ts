@@ -17,7 +17,7 @@ const MAX_DECOMPRESSED_LENGTH = 64 * 1024 * 1024;
  *   a + 2. If `a` is 0, a third byte gives the count: that byte + 0x12. /slop
  * The data stops when the output has the decompressed length. /slop
  */
-export const yaz0: CompressionScheme = {
+export const yaz0 = {
   id: 'yaz0',
   probe(data, at) {
     if (at + HEADER_SIZE > data.length) return null;
@@ -66,4 +66,4 @@ export const yaz0: CompressionScheme = {
     }
     return success({ bytes: output, compressedLength: read });
   },
-};
+} satisfies CompressionScheme;
