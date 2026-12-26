@@ -33,6 +33,8 @@ interface RareZipHeader {
  */
 export const rareZip = {
   id: 'rare-zip',
+  // The first two bytes of the two header kinds that readMagicHeader reads. /slop
+  signatures: [{ bytes: [0x11, 0x72], offset: 0 }, { bytes: [0x11, 0x73], offset: 0 }],
   probe(data, at) {
     return probeWith(data, at, readMagicHeader);
   },

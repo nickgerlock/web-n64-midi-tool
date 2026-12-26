@@ -26,31 +26,56 @@ export const lzo1x = {
   decompress(data) {
     return decompressLzo1x(data);
   },
+  decompressInto(data, at, output) {
+    return decodeLzo1x(data, at, output).written;
+  },
 } satisfies CompressionScheme;
 
 /** Where an instruction byte less than 16 occurs, because the meaning of that byte depends on it. /slop */
 type Position = 'groupStart' | 'afterLiteralRun' | 'afterMatch';
 
-function decompressLzo1x(data: Uint8Array): Result<Decompressed> {
-  let output = new Uint8Array(Math.max(64, data.length * 4));
-  let read = 0;
-  let written = 0;
+/** Why the decoder stopped. /slop */
+type Stop = 'stopInstruction' | 'outputFull' | 'truncated' | 'distanceTooLarge';
 
-  const truncated = () => failure<never>(`The LZO1X data stops after ${read} bytes, before its stop instruction.`);
-  const grow = (needed: number) => {
-    if (written + needed <= output.length) return true;
-    if (written + needed > MAX_DECOMPRESSED_LENGTH) return false;
-    const larger = new Uint8Array(Math.min(MAX_DECOMPRESSED_LENGTH, Math.max(output.length * 2, written + needed)));
-    larger.set(output.subarray(0, written));
-    output = larger;
-    return true;
-  };
-  const copyLiterals = (count: number) => {
-    if (read + count > data.length || !grow(count)) return false;
+interface Decoded {
+  written: number;
+  /** The position after the last byte that the decoder read. /slop */
+  read: number;
+  stop: Stop;
+}
+
+/** The first output buffer of `decompress`. It becomes larger when the output does not fit. /slop */
+const FIRST_OUTPUT_LENGTH = 0x10000;
+
+function decompressLzo1x(data: Uint8Array): Result<Decompressed> {
+  for (let length = FIRST_OUTPUT_LENGTH; ; length *= 2) {
+    const output = new Uint8Array(Math.min(length, MAX_DECOMPRESSED_LENGTH));
+    const { written, read, stop } = decodeLzo1x(data, 0, output);
+    if (stop === 'stopInstruction') return success({ bytes: output.slice(0, written), compressedLength: read });
+    if (stop === 'truncated') return failure(`The LZO1X data stops after ${read} bytes, before its stop instruction.`);
+    if (stop === 'distanceTooLarge') return failure(`The LZO1X data copies from before the start of the output, at output byte ${written}.`);
+    if (output.length === MAX_DECOMPRESSED_LENGTH) return failure(`The LZO1X output is larger than ${MAX_DECOMPRESSED_LENGTH} bytes.`);
+  }
+}
+
+/** Decompresses from `at` until the stop instruction, the end of the data, an error, or until `output` is full. /slop */
+function decodeLzo1x(data: Uint8Array, at: number, output: Uint8Array): Decoded {
+  let read = at;
+  let written = 0;
+  const stopped = (stop: Stop): Decoded => ({ written, read, stop });
+
+  /** Copies literals. Gives the reason to stop, if the data or the output is too short. /slop */
+  const copyLiterals = (count: number): Stop | undefined => {
+    if (read + count > data.length) return 'truncated';
+    if (written + count > output.length) {
+      output.set(data.subarray(read, read + output.length - written), written);
+      written = output.length;
+      return 'outputFull';
+    }
     output.set(data.subarray(read, read + count), written);
     read += count;
     written += count;
-    return true;
+    return undefined;
   };
   /** Reads the extended count of a run or a match: one 0 byte for each 255, then a byte that is not 0. /slop */
   const extendedCount = (base: number): number | undefined => {
@@ -64,15 +89,16 @@ function decompressLzo1x(data: Uint8Array): Result<Decompressed> {
   };
 
   let position: Position = 'groupStart';
-  if (data.length > 0 && data[0]! > 17) {
+  if (read < data.length && data[read]! > 17) {
     const count = data[read++]! - 17;
-    if (!copyLiterals(count)) return truncated();
+    const stop = copyLiterals(count);
+    if (stop) return stopped(stop);
     // A short first run is followed by a match, as after the literals of a match. /slop
     position = count < 4 ? 'afterMatch' : 'afterLiteralRun';
   }
 
   for (;;) {
-    if (read >= data.length) return truncated();
+    if (read >= data.length) return stopped('truncated');
     const instruction = data[read++]!;
     let count: number;
     let distance: number;
@@ -81,34 +107,36 @@ function decompressLzo1x(data: Uint8Array): Result<Decompressed> {
 
     if (instruction < 16 && position === 'groupStart') {
       const runLength = instruction === 0 ? extendedCount(15) : instruction;
-      if (runLength === undefined || !copyLiterals(runLength + 3)) return truncated();
+      if (runLength === undefined) return stopped('truncated');
+      const stop = copyLiterals(runLength + 3);
+      if (stop) return stopped(stop);
       position = 'afterLiteralRun';
       continue;
     }
 
     if (instruction >= 64) {
-      if (read >= data.length) return truncated();
+      if (read >= data.length) return stopped('truncated');
       lastByte = instruction;
       distance = ((instruction >> 2) & 7) + (data[read++]! << 3) + 1;
       count = (instruction >> 5) + 1;
     } else if (instruction >= 32) {
       const extended = (instruction & 31) === 0 ? extendedCount(31) : instruction & 31;
-      if (extended === undefined || read + 2 > data.length) return truncated();
+      if (extended === undefined || read + 2 > data.length) return stopped('truncated');
       lastByte = data[read]!;
       distance = (data[read]! >> 2) + (data[read + 1]! << 6) + 1;
       read += 2;
       count = extended + 2;
     } else if (instruction >= 16) {
       const extended = (instruction & 7) === 0 ? extendedCount(7) : instruction & 7;
-      if (extended === undefined || read + 2 > data.length) return truncated();
+      if (extended === undefined || read + 2 > data.length) return stopped('truncated');
       lastByte = data[read]!;
       distance = ((instruction & 8) << 11) + (data[read]! >> 2) + (data[read + 1]! << 6);
       read += 2;
-      if (distance === 0) return success({ bytes: output.slice(0, written), compressedLength: read });
+      if (distance === 0) return stopped('stopInstruction');
       distance += 0x4000;
       count = extended + 2;
     } else {
-      if (read >= data.length) return truncated();
+      if (read >= data.length) return stopped('truncated');
       lastByte = instruction;
       distance = (instruction >> 2) + (data[read++]! << 2) + 1;
       count = 2;
@@ -118,16 +146,18 @@ function decompressLzo1x(data: Uint8Array): Result<Decompressed> {
       }
     }
 
-    if (distance > written) return failure(`The LZO1X data copies from before the start of the output, at output byte ${written}.`);
-    if (!grow(count)) return failure(`The LZO1X output is larger than ${MAX_DECOMPRESSED_LENGTH} bytes.`);
+    if (distance > written) return stopped('distanceTooLarge');
     // The copy goes byte by byte, because the source and the target can overlap. /slop
-    for (let copied = 0; copied < count; copied++, written++) output[written] = output[written - distance]!;
+    const last = Math.min(written + count, output.length);
+    for (; written < last; written++) output[written] = output[written - distance]!;
+    if (written === output.length) return stopped('outputFull');
 
     const literals = lastByte & 3;
     if (literals === 0) {
       position = 'groupStart';
     } else {
-      if (!copyLiterals(literals)) return truncated();
+      const stop = copyLiterals(literals);
+      if (stop) return stopped(stop);
       position = 'afterMatch';
     }
   }

@@ -26,6 +26,7 @@ const RESERVED_FLAGS = 0xe0;
  */
 export const gzip = {
   id: 'gzip',
+  signatures: [{ bytes: [ID1, ID2, METHOD_DEFLATE], offset: 0 }],
   probe(data, at) {
     if (at + FIXED_HEADER_SIZE + TRAILER_SIZE > data.length) return null;
     if (data.u8(at) !== ID1 || data.u8(at + 1) !== ID2 || data.u8(at + 2) !== METHOD_DEFLATE) return null;

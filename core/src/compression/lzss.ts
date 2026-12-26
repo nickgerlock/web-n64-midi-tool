@@ -21,51 +21,62 @@ function okumuraLzss(id: string, fill: number): CompressionScheme {
   return {
     id,
     decompress(data) {
-      const ring = new Uint8Array(RING_SIZE);
-      ring.fill(fill, 0, RING_START);
-      let ringPosition = RING_START;
       const output = new Uint8Array(data.length * MAX_EXPANSION);
-      let written = 0;
-      let read = 0;
-      let flags = 0;
-      let bitsLeft = 0;
-      const put = (byte: number) => {
-        output[written++] = byte;
-        ring[ringPosition] = byte;
-        ringPosition = (ringPosition + 1) & (RING_SIZE - 1);
-      };
-
-      while (read < data.length) {
-        if (bitsLeft === 0) {
-          flags = data[read++]!;
-          bitsLeft = 8;
-          continue;
-        }
-        bitsLeft--;
-        const isLiteral = flags & 1;
-        flags >>= 1;
-        if (isLiteral) {
-          put(data[read++]!);
-          continue;
-        }
-        // An incomplete copy at the end can be padding. Or the given size can be one byte too small. /slop
-        if (read + 2 > data.length) break;
-        const low = data[read++]!;
-        const high = data[read++]!;
-        let source = ((high & 0xf0) << 4) | low;
-        const count = (high & 0x0f) + 3;
-        for (let copied = 0; copied < count; copied++) {
-          put(ring[source]!);
-          source = (source + 1) & (RING_SIZE - 1);
-        }
-      }
-      return success({ bytes: output.slice(0, written), compressedLength: read });
+      const end = { read: 0 };
+      const written = decode(data, 0, output, fill, end);
+      return success({ bytes: output.slice(0, written), compressedLength: end.read });
+    },
+    decompressInto(data, at, output) {
+      return decode(data, at, output, fill);
     },
   };
+}
+
+/**
+ * Decompresses from `at` until the data ends or `output` is full. Gives the number of bytes that it wrote, and sets /slop
+ * `end.read` to the position after the last byte that it read. /slop
+ * It does not keep a ring: the ring position of output byte i is RING_START + i, so the byte at a ring position is /slop
+ * the last output byte at that position, or the fill before the output. /slop
+ */
+function decode(data: Uint8Array, at: number, output: Uint8Array, fill: number, end?: { read: number }): number {
+  let written = 0;
+  let read = at;
+  let flags = 0;
+  while (read < data.length && written < output.length) {
+    if (flags <= 1) {
+      // The high bit marks the end of the 8 flags. /slop
+      flags = data[read++]! | 0x100;
+      continue;
+    }
+    const isLiteral = flags & 1;
+    flags >>= 1;
+    if (isLiteral) {
+      output[written++] = data[read++]!;
+      continue;
+    }
+    // An incomplete copy at the end can be padding. Or the given size can be one byte too small. /slop
+    if (read + 2 > data.length) break;
+    const low = data[read++]!;
+    const high = data[read++]!;
+    let source = ((high & 0xf0) << 4) | low;
+    const last = Math.min(written + (high & 0x0f) + 3, output.length);
+    while (written < last) {
+      const index = written - 1 - ((RING_START + written - 1 - source) & (RING_SIZE - 1));
+      output[written++] = index >= 0 ? output[index]! : source < RING_START ? fill : 0;
+      source = (source + 1) & (RING_SIZE - 1);
+    }
+  }
+  if (end) end.read = read;
+  return written;
 }
 
 /** LZSS with spaces (0x20) in the ring before the output, as in LZSS.C. Top Gear Rally 2 uses it. /slop */
 export const lzss = okumuraLzss('lzss', 0x20);
 
-/** LZSS with zeros in the ring before the output. Super Bowling 64 and WWF No Mercy prototypes use it. /slop */
+/**
+ * LZSS with zeros in the ring before the output. Super Bowling 64, Mega Man 64, WWF WrestleMania 2000, /slop
+ * WCW-nWo Revenge and WWF No Mercy prototypes use it. In Mega Man 64 and WWF WrestleMania 2000, a u32 decompressed /slop
+ * length is before the data (N64MidiTool calls this "LZSS_0B"). In WCW-nWo Revenge, the byte 00 and a u24 /slop
+ * decompressed length are before the data (N64MidiTool calls this "ASMIC"). /slop
+ */
 export const lzssZeroFill = okumuraLzss('lzss-zero-fill', 0x00);

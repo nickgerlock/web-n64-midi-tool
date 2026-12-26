@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import { exportMidi } from '../src/export.ts';
 import { findAllSongs } from '../src/profiles.ts';
 import { loadRom } from '../src/rom.ts';
@@ -53,6 +54,20 @@ test('findAllSongs finds the songs of a ROM with the profile that knows their fo
   );
   const decoded = expectSuccess(found[0]!.songs[0]!.decode()).value;
   assert.equal(decoded.sequences.length, 1);
+});
+
+test('findAllSongs leaves out a song that an earlier profile found with the same bytes, but keeps repeats in one profile', () => {
+  const sequence = sequenceBytes([[0x00, 0x90, 0x3c, 0x64, 0x10, ...END]]);
+  const bytes = new Uint8Array(0x1000);
+  bytes.set([0x80, 0x37, 0x12, 0x40]);
+  bytes.set(sequence, 0x400);
+  bytes.set(sequence, 0x600);
+  bytes.set([0x11, 0x72, ...deflateRawSync(sequence)], 0x800);
+  const found = expectSuccess(findAllSongs(loadRom(bytes))).value;
+  assert.deepEqual(
+    found.map((result) => [result.profile.id, result.songs.length]),
+    [['compact-midi', 2]],
+  );
 });
 
 test('findAllSongs fails on a ROM where no profile finds songs', () => {

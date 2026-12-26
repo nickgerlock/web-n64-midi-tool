@@ -19,6 +19,7 @@ const MAX_DECOMPRESSED_LENGTH = 64 * 1024 * 1024;
  */
 export const yaz0 = {
   id: 'yaz0',
+  signatures: [{ bytes: MAGIC, offset: 0 }],
   probe(data, at) {
     if (at + HEADER_SIZE > data.length) return null;
     for (let index = 0; index < MAGIC.length; index++) if (data.u8(at + index) !== MAGIC[index]) return null;

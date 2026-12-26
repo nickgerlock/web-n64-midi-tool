@@ -15,13 +15,14 @@ import type { SongFinder } from '../../song-finders/song-finder.ts';
 import { eadVersionName, findEadVersion, type EadParams, type EadVersion } from './ead.ts';
 
 /**
- * The usual first command of an EAD sequence: "mutebhv" (0xD3), which sets what the sequence does when the game mutes /slop
- * it. All sequences with their own data in Super Mario 64, Mario Kart 64, Star Fox 64 and Ocarina of Time start with /slop
- * it. In Majora's Mask, 3 of 125 do not: they are only 16 bytes long. /slop
- * The table search uses it to make sure that it found a table. /slop
+ * The first command of an EAD sequence sets up the sequence: "mutebhv" (0xD3), "mutescale" (0xD5), "initchannels" /slop
+ * (0xD7), "vol" (0xDB) or "tempo" (0xDD). Super Mario 64, Mario Kart 64, Star Fox 64 and Ocarina of Time start all /slop
+ * sequences with their own data with "mutebhv". Pokemon Stadium 2 starts most of its sequences with "initchannels" or /slop
+ * "tempo". In Majora's Mask, 3 of 125 do not start with one of these commands: they are only 16 bytes long. /slop
+ * The table search uses these commands to make sure that it found a table. /slop
  */
-const SEQUENCE_START = 0xd3;
-/** The part of the sequences of a table that must start with SEQUENCE_START. /slop */
+const SEQUENCE_STARTS: ReadonlySet<number> = new Set([0xd3, 0xd5, 0xd7, 0xdb, 0xdd]);
+/** The part of the sequences of a table that must start with one of SEQUENCE_STARTS. /slop */
 const MIN_START_SHARE = 0.9;
 /**
  * A table must have this number of sequences with their own data, or more. Then a table of a different kind (for example /slop
@@ -105,10 +106,10 @@ function readAudioTable(reader: ByteReader, table: number, dataStart = 0): Seque
 
 /**
  * Searches the ROM for an EAD sequence table of either layout. /slop
- * A table must be valid in all its entries and have MIN_SEQUENCES sequences, and most sequences must start with /slop
- * SEQUENCE_START (see MIN_START_SHARE). /slop
+ * A table must be valid in all its entries and have MIN_SEQUENCES sequences, and most sequences must start with one /slop
+ * of SEQUENCE_STARTS (see MIN_START_SHARE). /slop
  * An audio table does not give the position of its sequence data, so the search also tries each position in the ROM /slop
- * that is a multiple of 16. /slop
+ * that is a multiple of DATA_ALIGNMENT. /slop
  *
  * If the ROM has no table, the search looks in the Yaz0 files of the ROM, from the largest file (in Ocarina of Time /slop
  * and Majora's Mask, the table is in the code file, which is the largest file). There, it looks only for audio tables, /slop
@@ -137,17 +138,22 @@ export const searchEadSequenceTable: SequenceTableLocator = (rom: Rom) => {
   return success(found[0]!);
 };
 
+/** The sequence data of an audio table starts at a multiple of this number of bytes. In 1080 Snowboarding, it is not a /slop
+ * multiple of 16. /slop
+ */
+const DATA_ALIGNMENT = 8;
+
 /** Yaz0 files in the ROM start at a multiple of this number of bytes. /slop */
 const YAZ0_ALIGNMENT = 16;
 
 /** Finds the tables in `reader`. The sequence data of an audio table must be in `rom`. /slop */
 function findTables(reader: ByteReader, rom: Uint8Array, withSeqFiles: boolean): SequenceTableLocation[] {
   const found: SequenceTableLocation[] = [];
-  /** True if enough of the sequences (entries that are not aliases) start with SEQUENCE_START. /slop */
+  /** True if enough of the sequences (entries that are not aliases) start with one of SEQUENCE_STARTS. /slop */
   const mostStart = (sequences: SequenceTableEntry[], bytes: Uint8Array, base: number) => {
     const allowedMisses = sequences.length - Math.ceil(sequences.length * MIN_START_SHARE);
     let misses = 0;
-    for (const entry of sequences) if (bytes[base + entry.offset] !== SEQUENCE_START && ++misses > allowedMisses) return false;
+    for (const entry of sequences) if (!SEQUENCE_STARTS.has(bytes[base + entry.offset]!) && ++misses > allowedMisses) return false;
     return true;
   };
 
@@ -162,8 +168,8 @@ function findTables(reader: ByteReader, rom: Uint8Array, withSeqFiles: boolean):
     if (realEntries.length >= MIN_SEQUENCES) {
       const last = realEntries.at(-1)!;
       const dataLength = last.offset + last.length!;
-      for (let dataStart = 0; dataStart + dataLength <= rom.length; dataStart += 16) {
-        if (rom[dataStart] === SEQUENCE_START && mostStart(realEntries, rom, dataStart)) {
+      for (let dataStart = 0; dataStart + dataLength <= rom.length; dataStart += DATA_ALIGNMENT) {
+        if (SEQUENCE_STARTS.has(rom[dataStart]!) && mostStart(realEntries, rom, dataStart)) {
           found.push({ table, dataStart, layout: audioTableLayout });
         }
       }

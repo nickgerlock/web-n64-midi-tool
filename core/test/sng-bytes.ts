@@ -81,6 +81,20 @@ export function binarySng(parts: BinarySngParts): Uint8Array {
   return padded(bytes);
 }
 
+/** Makes an SNG sequence with the hexen header, which has no pitch bend table. /slop */
+export function hexenSng(parts: Omit<SngParts, 'pitchBend'>): Uint8Array {
+  const count = parts.tracks.length;
+  const track = 0x10;
+  const volume = track + count * 4;
+  const bytes = new Array<number>(volume + count * 4).fill(0);
+  u32(bytes, 0, count);
+  u32(bytes, 4, volume);
+  const { drumTable } = layOut(bytes, { track, volume, pitchBend: 0 }, parts, []);
+  u32(bytes, 8, drumTable);
+  u32(bytes, 0xc, drumTable);
+  return padded(bytes);
+}
+
 /** The header check reads 0x40 bytes, so very small test sequences get zeros at the end. /slop */
 function padded(bytes: number[]): Uint8Array {
   while (bytes.length < 0x40) bytes.push(0);

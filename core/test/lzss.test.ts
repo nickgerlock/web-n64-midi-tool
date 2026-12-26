@@ -26,3 +26,10 @@ test('stops at an incomplete copy at the end of the data', () => {
   const { value } = expectSuccess(lzss.decompress(new Uint8Array([0b01, 0x42, 0x00])));
   assert.deepEqual([...value.bytes], [0x42]);
 });
+
+test('decompressInto stops when the output is full, and can start inside the data', () => {
+  const data = new Uint8Array([0x99, 0b011, 0xaa, 0xbb, 0xee, 0xf0]);
+  const output = new Uint8Array(4);
+  assert.equal(lzss.decompressInto!(data, 1, output), 4);
+  assert.deepEqual([...output], [0xaa, 0xbb, 0xaa, 0xbb]);
+});

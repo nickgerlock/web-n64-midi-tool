@@ -44,3 +44,11 @@ test('fails when the data has no stop instruction', () => {
 test('fails when a match starts before the start of the output', () => {
   assert.equal(decompress([17 + 4, 1, 2, 3, 4, 0x4c, 0x10, ...STOP]).ok, false);
 });
+
+test('decompressInto stops when the output is full, and gives the bytes before an error', () => {
+  const output = new Uint8Array(3);
+  assert.equal(lzo1x.decompressInto!(new Uint8Array([17 + 5, ...text('abcde'), ...STOP]), 0, output), 3);
+  assert.deepEqual(output, new Uint8Array(text('abc')));
+  // No stop instruction after the literals. /slop
+  assert.equal(lzo1x.decompressInto!(new Uint8Array([17 + 2, ...text('ab')]), 0, new Uint8Array(10)), 2);
+});

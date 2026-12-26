@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ByteReader } from '../src/bytes.ts';
-import { sng } from '../src/sequence-formats/sng.ts';
+import { isSngStart, SNG_START_LENGTH, sng } from '../src/sequence-formats/sng.ts';
 import type { SequenceEvent } from '../src/song.ts';
 import { expectSuccess } from './expect-success.ts';
-import { binarySng, oldSng } from './sng-bytes.ts';
+import { binarySng, hexenSng, oldSng } from './sng-bytes.ts';
 
 function notes(events: SequenceEvent[]): [tick: number, key: number, length: number, velocity: number][] {
   return events.flatMap((event) => (event.type === 'note' ? [[event.tick, event.key, event.length, event.velocity] as [number, number, number, number]] : []));
@@ -253,8 +253,38 @@ test('probe finds a sequence, and gives the length to the end of its last track'
   assert.equal(sng.probe!(reader, 12), null);
 });
 
+test('probe does not find a header with no tracks', () => {
+  const data = oldSng({ tracks: [[0x30, 0x64, 0x10, 0x80], [0x32, 0x64, 0x10, 0x80]] });
+  data.fill(0, 0x18, 0x20);
+  assert.equal(sng.probe!(new ByteReader(data), 0), null);
+});
+
 test('probe does not find a header whose tables are not in their places', () => {
   const data = oldSng({ tracks: [[0x30, 0x64, 0x10, 0x80]] });
   new DataView(data.buffer).setUint32(8, 0x20);
   assert.equal(sng.probe!(new ByteReader(data), 0), null);
+});
+
+test('reads the hexen header, and uses 0x00 as the rest note in it', () => {
+  const data = hexenSng({ tracks: [[0x80], [0x00, 0x64, 0x10, 0x30, 0x64, 0x10, 0x80]], volume: [undefined, [0x40]] });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(notes(sequence.tracks.flatMap((track) => track.events)), [[16, 60, 16, 100]]);
+});
+
+test('isSngStart accepts the start of each header variant', () => {
+  const start = (data: Uint8Array) => isSngStart(data.subarray(0, SNG_START_LENGTH));
+  assert.equal(start(oldSng({ tracks: [[0x80], [0x80]] })), true);
+  assert.equal(start(hexenSng({ tracks: [[0x80], [0x80]] })), true);
+  assert.equal(start(binarySng({ tracks: [[0x80]], instruments: [0], master: [0x80] })), true);
+});
+
+test('isSngStart refuses other data', () => {
+  const start = (data: Uint8Array) => isSngStart(data.subarray(0, SNG_START_LENGTH));
+  assert.equal(start(new Uint8Array(SNG_START_LENGTH)), false);
+  const tooManyTracks = oldSng({ tracks: [[0x80]] });
+  tooManyTracks[3] = 0x41;
+  assert.equal(start(tooManyTracks), false);
+  const wrongTable = oldSng({ tracks: [[0x80], [0x80]] });
+  wrongTable[0xb] = wrongTable[0xb]! + 4;
+  assert.equal(start(wrongTable), false);
 });

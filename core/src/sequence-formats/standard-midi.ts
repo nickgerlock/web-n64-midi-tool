@@ -75,13 +75,19 @@ interface Header {
   format: number;
   trackCount: number;
   division: number;
-  /** The positions of the track chunks: the first byte after the length of each chunk, and the end of the chunk. /slop */
-  tracks: { start: number; end: number }[];
+  /**
+   * The positions of the track chunks: the first byte after the length of each chunk, and the end of the chunk. /slop
+   * `extraLength` is set if the length of the chunk is too short (see trackEnd). /slop
+   */
+  tracks: { start: number; end: number; extraLength?: number }[];
   /** The position after the last track chunk. /slop */
   end: number;
 }
 
-/** Reads the header chunk and finds the track chunks. It does not read the events. /slop */
+/**
+ * Reads the header chunk and finds the track chunks. It reads the events of a track chunk only if the chunk does not /slop
+ * end with an end-of-track event (see trackEnd). /slop
+ */
 function readHeader(data: ByteReader, at: number): Result<Header> {
   if (!hasHeaderTag(data.bytes, at) || at + 14 > data.length) return failure(`There is no "${HEADER_TAG}" chunk at ${hex(at)}.`);
   const headerLength = data.u32(at + 4);
@@ -99,11 +105,74 @@ function readHeader(data: ByteReader, at: number): Result<Header> {
     const tag = tagAt(data, position);
     const end = position + 8 + data.u32(position + 4);
     if (end > data.length) return failure(`The "${tag}" chunk at ${hex(position)} goes past the end of the data.`);
-    if (tag === TRACK_TAG) tracks.push({ start: position + 8, end });
-    else if (!/^[\x20-\x7e]{4}$/.test(tag)) return failure(`There is no chunk at ${hex(position)}.`);
-    position = end;
+    if (tag === TRACK_TAG) {
+      const realEnd = trackEnd(data.bytes, position + 8, end);
+      tracks.push({ start: position + 8, end: realEnd, ...(realEnd > end && { extraLength: realEnd - end }) });
+      position = realEnd;
+    } else if (!/^[\x20-\x7e]{4}$/.test(tag)) {
+      return failure(`There is no chunk at ${hex(position)}.`);
+    } else {
+      position = end;
+    }
   }
   return success({ format, trackCount, division, tracks, end: position });
+}
+
+/**
+ * The end of a track chunk. Usually this is `end`, the end that the length of the chunk gives. /slop
+ * In Monaco Grand Prix and Tonic Trouble, the length of some chunks is too short by 0x68 to 0xF0 bytes: the events /slop
+ * continue after `end` to an end-of-track event, and the next file starts after that event. So, if the chunk does not end /slop
+ * with an end-of-track event, this function reads the events from `start`. If it finds an end-of-track event after /slop
+ * `end`, it gives the position after that event. Otherwise it gives `end`. /slop
+ */
+function trackEnd(bytes: Uint8Array, start: number, end: number): number {
+  if (bytes[end - 3] === 0xff && bytes[end - 2] === META.endOfTrack && bytes[end - 1] === 0x00) return end;
+  const variableLengthEnd = (at: number) => {
+    for (let count = 0; count < 4; count++) if (!(bytes[at + count]! & 0x80)) return at + count + 1;
+    return -1;
+  };
+  const valueAt = (at: number) => {
+    let value = 0;
+    for (let count = 0; count < 4; count++) {
+      const byte = bytes[at + count]!;
+      value = (value << 7) | (byte & 0x7f);
+      if (!(byte & 0x80)) break;
+    }
+    return value;
+  };
+  let position = start;
+  let status = 0;
+  while (position < bytes.length) {
+    position = variableLengthEnd(position);
+    if (position < 0 || position >= bytes.length) return end;
+    let first = bytes[position]!;
+    if (first >= 0x80) {
+      position++;
+      if (first < 0xf0) status = first;
+    } else if (status === 0) {
+      return end;
+    } else {
+      first = status;
+    }
+    if (first === 0xff) {
+      const type = bytes[position]!;
+      const lengthEnd = variableLengthEnd(position + 1);
+      if (lengthEnd < 0) return end;
+      const next = lengthEnd + valueAt(position + 1);
+      if (type === META.endOfTrack) return next > end && next <= bytes.length ? next : end;
+      position = next;
+    } else if (first === 0xf0 || first === 0xf7) {
+      const lengthEnd = variableLengthEnd(position);
+      if (lengthEnd < 0) return end;
+      position = lengthEnd + valueAt(position);
+    } else if (first >= 0xf0) {
+      return end;
+    } else {
+      const type = first & 0xf0;
+      position += type === 0xc0 || type === 0xd0 ? 1 : 2;
+    }
+  }
+  return end;
 }
 
 /** True if the bytes at `at` are "MThd". A scan calls this at each position, so it makes no objects. /slop */
@@ -151,6 +220,11 @@ function decode(data: ByteReader): Result<Sequence> {
   let loopEnd: number | undefined;
 
   for (const [index, chunk] of chunks.entries()) {
+    if (chunk.extraLength) {
+      warnings.add(
+        `Track chunk ${index + 1}: its length is ${chunk.extraLength} bytes too short. The reader reads the events to the end-of-track event.`,
+      );
+    }
     const read = readTrackChunk(data, chunk, index, warnings);
     if (!read.ok) return failure(`Track chunk ${index + 1}: ${read.error}`, warnings.list());
     const { channels, name, shared } = read.value;

@@ -1,0 +1,46 @@
+# Fixes compared to N64MidiTool /slop
+
+Places where Nick64 gives a different result from N64MidiTool, and where we have evidence of what the game does. /slop
+A difference that we cannot explain is not in this list. /slop
+
+Evidence: /slop
+- **Code**: we read the sound driver of the game (machine code in the ROM, or a decompilation). /slop
+- **Data**: the data of the songs shows it (for example, notes that are not possible). /slop
+- **Agent**: a background agent read the driver code. The main session did not check it again. /slop
+
+## How songs play /slop
+
+| Format | Games | N64MidiTool | Nick64 | Evidence /slop |
+|---|---|---|---|---|
+| SNG | Hexen | Plays note byte 0 as a note (key 0). About 25 to 35% of the notes in its MIDI files are not in the game. | Byte 0 is a rest. | Code: the note reader of Hexen (0x80050BDC) releases the note on byte 0. Data: with byte 0 as a note, 26 of 37 songs have notes below MIDI key 0 (7029 notes). /slop |
+| SNG | Snowboard Kids, Milo's Astro Lanes | Plays note byte 0 as a very low note. | Byte 0 is a rest. | Code: the decompiled player of Snowboard Kids. Data: the same rule fits Milo's Astro Lanes. /slop |
+| EAD | All EAD games | Follows each channel from start to end, and takes each jump one time. Commands of the sequence script can occur at the wrong time, and branches are guesses. | Plays the sequence script and the channels together, tick by tick, as the driver does. | Code: the decompilations of Super Mario 64 and Ocarina of Time. /slop |
+| EAD | Mario Kart 64 (sequence 16) | Leaves a loop of 64 passes after 1 pass. | Plays the 64 passes, as the game does. | Code: the loop command of the driver. /slop |
+| EAD | Ocarina of Time (sequence 46) | Starts the same key again on a legato layer. | Continues the first note, as the game does. | Code: the decompilation of Ocarina of Time. /slop |
+| Konami | All 15 Konami games | Reads the gate as a number of ticks. | The gate is a part of the duration (gate 0x40 is half the duration). | Agent: the driver of Castlevania (note reader at 0x7D5EC). /slop |
+| Konami | All | After gate 0, joins only the next note with the same key. | After gate 0, the next note is legato for all keys. This explains most of the differences in NBA In the Zone 2000. | Agent: the driver of Castlevania. /slop |
+| Konami | All | Does not use the velocity step and the pitch step of the loop commands 0xE8 and 0xEA. | Applies the steps after each pass. | Agent: the driver of Castlevania. /slop |
+| Konami | All | Reads the commands 0xF8 to 0xFE as the end of the track. Does not know 0xDC. Reads 0xF1 with no argument. | 0xF8 to 0xFE are commands with arguments. 0xDC is a command. 0xF1 has 1 argument. | Agent: the command table of Castlevania (0xA0A90). /slop |
+| Konami | All | Makes the commands 0xE4, 0xE5 and 0xE6 have no effect. | They change the pitch (slide to a key, a start off pitch, portamento). | Agent: the driver of Castlevania. /slop |
+| Konami | All | 0xF3 always makes the note longer. | 0xF3 makes the note longer only while it still sounds. | Agent: the driver of Castlevania. /slop |
+| Konami | Hybrid Heaven (song 20), ISS 2000 (song 10), NBA In the Zone 2000 (song 25) | Adds a track that is not in the song when the length word looks like a track offset. | The track count comes from the header variant. | Agent: the header layouts in the data. /slop |
+| Konami | All (46 songs) | Wraps notes below key 0. | Moves them up by whole octaves, with a warning. | Data: notes below key 0 are not possible in MIDI. /slop |
+
+## Songs that N64MidiTool cannot extract /slop
+
+| Game | N64MidiTool | Nick64 | Evidence /slop |
+|---|---|---|---|
+| International Superstar Soccer '98 | Stops with an error ("memory access out of bounds") when it loads the ROM. | Finds and plays 82 songs. | Agent: all songs decode. /slop |
+| Mario Tennis | Gives 0 bytes for 7 songs. | Decompresses the 7 songs. | Agent: the songs decode. /slop |
+| Tigger's Honey Hunt | Gives no decompressed files. | Decompresses all 24 songs. Their notes match the MIDI files of N64MidiTool. | Agent. /slop |
+| Banjo-Kazooie | Each version in its game list does not have one song, and each missing song is in the list of another version. | Finds all songs of each version with a scan. | Data. /slop |
+
+## Songs that the N64MidiTool game list does not have /slop
+
+These still need a check: see TO-CHECK.md. /slop
+
+| Game | Songs /slop |
+|---|---|
+| Mega Man 64 | 2 /slop |
+| Starshot - Space Circus Fever | 4 /slop |
+| Top Gear Rally 2 | 6 in RNC files, and possibly some of 6 in LZSS files /slop |

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { constants, deflateRawSync, type ZlibOptions } from 'node:zlib';
-import { inflate, isPossibleDeflateStart } from '../src/compression/deflate.ts';
+import { inflate, isPossibleDeflateStart, rawDeflate } from '../src/compression/deflate.ts';
 import { expectSuccess } from './expect-success.ts';
 
 /** Bytes from a fixed seed, so that each test run uses the same data. /slop */
@@ -279,4 +279,17 @@ test('isPossibleDeflateStart refuses block type 3, bad stored lengths, a first c
   let accepted = 0;
   for (let seed = 1; seed <= 1000; seed++) if (isPossibleDeflateStart(seededBytes(16, seed), 0)) accepted++;
   assert.ok(accepted < 400, `accepted ${accepted}`);
+});
+
+test('rawDeflate.decompressInto gives the first bytes of the output only', () => {
+  const data = Uint8Array.from({ length: 5000 }, (_, index) => (index * 7) & 0xff);
+  const compressed = new Uint8Array([0xff, ...deflateRawSync(data)]);
+  const output = new Uint8Array(24);
+  assert.equal(rawDeflate.decompressInto!(compressed, 1, output), 24);
+  assert.deepEqual(output, data.subarray(0, 24));
+  assert.equal(rawDeflate.decompressInto!(compressed, 1, new Uint8Array(10000)), 5000);
+});
+
+test('rawDeflate.decompressInto gives 0 bytes for data that is not DEFLATE', () => {
+  assert.equal(rawDeflate.decompressInto!(new Uint8Array([0xff, 0xff, 0xff, 0xff]), 0, new Uint8Array(24)), 0);
 });

@@ -22,6 +22,7 @@ const MAX_DECOMPRESSED_LENGTH = 64 * 1024 * 1024;
  */
 export const yay0 = {
   id: 'yay0',
+  signatures: [{ bytes: MAGIC, offset: 0 }],
   probe(data: ByteReader, at: number) {
     const header = readHeader(data.bytes, at);
     return header ? { decompressedLength: header.decompressedLength } : null;

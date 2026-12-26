@@ -189,6 +189,18 @@ test('probe gives the length to the end of the last track chunk, and skips chunk
   assert.equal(standardMidi.probe!(new ByteReader(notChunk), 0), null);
 });
 
+test('reads a track chunk with a length that is too short to its end-of-track event', () => {
+  const events = [0x00, 0x90, 0x3c, 0x64, 0x10, 0x3c, 0x00, 0x00, 0xc0, 0x05, 0x00, 0x90, 0x3e, 0x50, 0x20, 0x3e, 0x00, ...END_OF_TRACK];
+  const file = midiFileBytes([events], { format: 0 });
+  // Make the length of the chunk 9 bytes too short: it then stops in the middle of the second note. /slop
+  file.set(u32(events.length - 9), 18);
+  const data = new ByteReader(Uint8Array.from([...file, ...tag('MThd')]));
+  assert.deepEqual(standardMidi.probe!(data, 0), { length: file.length });
+  const { value: sequence, warnings } = expectSuccess(standardMidi.parse(file));
+  assert.deepEqual(warnings, ['Track chunk 1: its length is 9 bytes too short. The reader reads the events to the end-of-track event.']);
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [[0, 60, 16, 100], [16, 62, 32, 80]]);
+});
+
 test('a scan with alignment 1 finds files at all positions', () => {
   const file = midiFileBytes([[0x00, 0x90, 0x3c, 0x64, 0x10, 0x3c, 0x00, ...END_OF_TRACK]]);
   const bytes = new Uint8Array(0x400);

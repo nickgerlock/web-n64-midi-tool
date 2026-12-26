@@ -12,10 +12,11 @@ import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-l
  * pointers to a volume stream and a pitch bend stream. The streams are separate from the commands. /slop
  * Each track plays one voice. A voice can change its instrument at any time. /slop
  *
- * This parser knows two variants of the header. Their names, "binary" and "old", come from N64MidiTool. /slop
+ * This parser knows three variants of the header. Their names, "binary", "old" and "hexen", come from N64MidiTool. /slop
  * We do not know why N64MidiTool uses these names, and they should probably change. /slop
  * The binary header starts with 00000215 (possibly a version number, 2.15). It has an instrument table and a master track. /slop
  * The old header starts with the number of tracks. In our test games, only older games use it, but this is not confirmed. /slop
+ * The hexen header (only Hexen) is like the old header, but it has no pitch bend table. /slop
  */
 export const sng: StaticSequenceFormat<SngParams | void> = {
   id: 'sng',
@@ -23,13 +24,17 @@ export const sng: StaticSequenceFormat<SngParams | void> = {
     if (!readHeader(data, at)) return null;
     // The rest note does not change which bytes are read, so the length is the same for the two conventions. /slop
     const decoded = decode(new ByteReader(data.bytes.subarray(at)), HIGH_REST_NOTE);
-    return decoded.ok ? { length: decoded.value.length } : null;
+    // NASCAR 99 and NASCAR 2000 have a valid header with no tracks. It is not a song. /slop
+    return decoded.ok && decoded.value.sequence.tracks.length > 0 ? { length: decoded.value.length } : null;
   },
   parse(data, params) {
     const reader = new ByteReader(data);
     const restNote = params ? params.restNote : undefined;
-    let decoded = decode(reader, restNote ?? HIGH_REST_NOTE);
-    if (restNote === undefined && decoded.ok && decoded.value.usesZeroNote && !decoded.value.usesHighNotes) {
+    // The player of Hexen releases the note on byte 0x00 and plays all other bytes as notes (its note reader, at /slop
+    // 0x80050BDC in the ROM). /slop
+    const isHexen = readHeader(reader, 0)?.variant === 'hexen';
+    let decoded = decode(reader, restNote ?? (isHexen ? ZERO_REST_NOTE : HIGH_REST_NOTE));
+    if (restNote === undefined && !isHexen && decoded.ok && decoded.value.usesZeroNote && !decoded.value.usesHighNotes) {
       decoded = decode(reader, ZERO_REST_NOTE);
     }
     return decoded.ok ? success(decoded.value.sequence, decoded.warnings) : failure(decoded.error, decoded.warnings);
@@ -43,6 +48,7 @@ export interface SngParams {
    * With 0x00, only 0x00 is a rest, and all other bytes are notes (Snowboard Kids, from its decompiled player, and /slop
    * Milo's Astro Lanes, from its data). /slop
    * If you do not set it, the parser finds it from the song: if a note byte is 0x60 or more, the rest note is 0x60. /slop
+   * A song with the hexen header always uses 0x00, as the player of Hexen does. /slop
    */
   restNote?: SngRestNote;
 }
@@ -67,13 +73,14 @@ const DRUM_ENTRY_SIZE = 6;
 /** The loop start argument that we see in all test games. /slop */
 const LOOP_FOREVER = 0xff;
 
-type HeaderVariant = 'binary' | 'old';
+type HeaderVariant = 'binary' | 'old' | 'hexen';
 
 interface Header {
   variant: HeaderVariant;
   trackCount: number;
   trackTable: number;
   volumeTable: number;
+  /** 0 in the hexen variant, which has no pitch bend streams. /slop */
   pitchBendTable: number;
   drumTable: number;
   adsrTable: number;
@@ -83,9 +90,37 @@ interface Header {
   masterTrack?: number;
 }
 
+const OLD_TRACK_TABLE = 0x18;
+/** The position of the track table in the hexen header. With 2 tracks, the old header has the same second word. /slop */
+const HEXEN_TRACK_TABLE = 0x10;
+
+/** The number of bytes that `isSngStart` examines. /slop */
+export const SNG_START_LENGTH = 24;
+
+/**
+ * Gives true if the bytes can be the first SNG_START_LENGTH bytes of an SNG sequence: the track count, and the /slop
+ * positions of the track, volume and pitch bend tables, are as readHeader requires. /slop
+ * A scan for compressed files uses it, because it needs only the first decompressed bytes. /slop
+ */
+export function isSngStart(bytes: Uint8Array): boolean {
+  if (bytes.length < SNG_START_LENGTH) return false;
+  // It reads the bytes directly, with no reader, because a scan calls it at many positions. /slop
+  const word = (index: number) => ((bytes[index * 4]! << 24) | (bytes[index * 4 + 1]! << 16) | (bytes[index * 4 + 2]! << 8) | bytes[index * 4 + 3]!) >>> 0;
+  const binary = word(0) === BINARY_MAGIC;
+  const trackCount = word(binary ? 1 : 0);
+  if (trackCount === 0 || trackCount > MAX_TRACKS) return false;
+  const firstTable = binary ? 3 : 1;
+  const trackTable = binary ? 0x38 : 0x18;
+  const tableSize = trackCount * 4;
+  if (word(firstTable) === trackTable && word(firstTable + 1) === trackTable + tableSize && word(firstTable + 2) === trackTable + 2 * tableSize) return true;
+  // The hexen header: the volume table, the ADSR table, then the drum table, which follows the volume table. /slop
+  return !binary && word(1) === HEXEN_TRACK_TABLE + tableSize && word(3) === word(1) + tableSize && word(2) >= word(3);
+}
+
 /**
  * Reads the header, and makes sure that its tables are where the variant puts them. /slop
  * The volume and pitch bend tables follow the track table, with 4 bytes for each track. /slop
+ * In the hexen variant, the drum table follows the volume table, because there is no pitch bend table. /slop
  */
 function readHeader(data: ByteReader, at: number): Header | null {
   if (at + 0x40 > data.length) return null;
@@ -105,6 +140,17 @@ function readHeader(data: ByteReader, at: number): Header | null {
       masterTrack: word(9),
     };
     if (header.trackTable !== 0x38) return null;
+  } else if (word(1) === HEXEN_TRACK_TABLE + word(0) * 4 && !(word(1) === OLD_TRACK_TABLE && word(3) === OLD_TRACK_TABLE + word(0) * 8)) {
+    header = {
+      variant: 'hexen',
+      trackCount: word(0),
+      trackTable: HEXEN_TRACK_TABLE,
+      volumeTable: word(1),
+      pitchBendTable: 0,
+      adsrTable: word(2),
+      drumTable: word(3),
+    };
+    if (header.drumTable !== header.volumeTable + header.trackCount * 4) return null;
   } else {
     header = {
       variant: 'old',
@@ -115,12 +161,13 @@ function readHeader(data: ByteReader, at: number): Header | null {
       drumTable: word(4),
       adsrTable: word(5),
     };
-    if (header.trackTable !== 0x18) return null;
+    if (header.trackTable !== OLD_TRACK_TABLE) return null;
   }
   const tableSize = header.trackCount * 4;
   if (header.trackCount === 0 || header.trackCount > MAX_TRACKS) return null;
-  if (header.volumeTable !== header.trackTable + tableSize || header.pitchBendTable !== header.volumeTable + tableSize) return null;
-  const tablesEnd = header.pitchBendTable + tableSize;
+  if (header.volumeTable !== header.trackTable + tableSize) return null;
+  if (header.variant !== 'hexen' && header.pitchBendTable !== header.volumeTable + tableSize) return null;
+  const tablesEnd = (header.variant === 'hexen' ? header.volumeTable : header.pitchBendTable) + tableSize;
   const pointers = [header.drumTable, header.adsrTable, header.instrumentTable ?? 0, header.masterTrack ?? 0];
   if (pointers.some((pointer) => pointer !== 0 && (pointer < tablesEnd || at + pointer > data.length))) return null;
   return header;
@@ -191,7 +238,7 @@ function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
       if (!track.ok) return failure(`${name}: ${track.error}`, warnings.list());
       const streams = [
         ...readStream(data, data.u32(header.volumeTable + index * 4), streamEnds, (tick, value): SequenceEvent => ({ type: 'control', tick, control: 'volume', value })),
-        ...readStream(data, data.u32(header.pitchBendTable + index * 4), streamEnds, (tick, value): SequenceEvent => ({ type: 'pitchBend', tick, amount: (value - 0x40) / 0x40 })),
+        ...readStream(data, header.pitchBendTable && data.u32(header.pitchBendTable + index * 4), streamEnds, (tick, value): SequenceEvent => ({ type: 'pitchBend', tick, amount: (value - 0x40) / 0x40 })),
       ];
       add({ ...track.value, events: mergeByTick(streams, track.value.events) }, name);
       length = Math.max(length, track.value.end);
@@ -233,6 +280,7 @@ function blockStarts(data: ByteReader, header: Header): number[] {
   if (header.instrumentTable !== undefined) starts.push(header.instrumentTable);
   if (header.masterTrack !== undefined) starts.push(header.masterTrack);
   for (const table of [header.trackTable, header.volumeTable, header.pitchBendTable]) {
+    if (table === 0) continue;
     for (let index = 0; index < header.trackCount; index++) starts.push(data.u32(table + index * 4));
   }
   return starts.filter((start) => start !== 0).sort((a, b) => a - b);

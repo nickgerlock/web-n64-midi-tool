@@ -47,6 +47,10 @@ all sequences with no unknown commands. Other EAD games can use versions between
 The European Super Mario 64 is not exactly the Mario Kart 64 version: for example, it has no EF command and it does /slop
 not limit large note velocities. These differences have no effect on the model. Its maximum tempo is also different /slop
 (PAL). /slop
+Pokemon Stadium 2 uses a version after Ocarina of Time: with the Ocarina of Time version, its sequences have 16 /slop
+commands that the interpreter does not know. /slop
+Also, 40 of its 134 sequences give a MIDI file of less than 100 bytes. They are possibly sound effects, or sequences /slop
+that need these commands. /slop
 
 ## Sequences that load other sequences /slop
 
@@ -74,6 +78,8 @@ grouping does not handle this yet. /slop
 
 The compressed files of Banjo-Tooie have no magic word, so `compressedFiles(banjoTooieRareZip)` tries to decompress /slop
 data at each position of the ROM. The search takes about 2.4 seconds. The other games take less than 1 second. /slop
+The search runs on each ROM where no other profile finds songs. On those ROMs it can be much slower: 11 seconds on NBA /slop
+Live 2000, because much of its data decompresses for a long time before it is not valid. /slop
 Possible changes: /slop
 - Find the file table of the game, and decompress only the files in it. /slop
 - Stop the decompression early, when the first bytes of the output cannot be a compact MIDI header. /slop
@@ -82,6 +88,9 @@ Possible changes: /slop
 
 Some compression schemes have no header, so `compressedFiles` cannot find their files by a scan. These games need a /slop
 locator that reads the file table of the game, then the same inner finder: /slop
-- Snowboard Kids 2 (Racdym LZ) and NFL Blitz 2001: there are prototype finders in the notes of the SNG work. /slop
+- Snowboard Kids 2 and NFL Blitz now use a start test: `compressedFiles` decompresses the first 24 bytes at each /slop
+  position near an anchor, and continues only where they are an SNG header. /slop
+- Quake II (N64MidiTool "Quake2Sng", an adaptive Huffman code) and Army Men: Air Combat ("ARISng", LZARI): not done. /slop
+  An adaptive code has no literal bytes for an anchor, and we did not find a file table. /slop
 - The Williams games (San Francisco Rush, Rush 2, California Speed): the Williams LZSS data has no header and no end /slop
   that a probe can find fast. /slop

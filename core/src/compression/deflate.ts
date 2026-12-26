@@ -1,5 +1,5 @@
 import { failure, success, type Result } from '../result.ts';
-import type { Decompressed } from './compression-scheme.ts';
+import type { CompressionScheme, Decompressed } from './compression-scheme.ts';
 
 export interface InflateOptions {
   /** The inflater stops with a failure if the output becomes larger than this. The default is 64 MiB. /slop */
@@ -44,6 +44,31 @@ export function inflate(data: Uint8Array, options: InflateOptions = {}): Result<
     throw error;
   }
 }
+
+/** The longest copy of DEFLATE. /slop */
+const MAX_COPY_LENGTH = 258;
+
+/**
+ * Raw DEFLATE data, with no header, as a compression scheme. Gex 3 and Charlie Blast's Territory use it. /slop
+ * The probe is `isPossibleDeflateStart`, a weak test, so a scan must also test the decompressed data. /slop
+ */
+export const rawDeflate = {
+  id: 'deflate',
+  probe(data, at) {
+    return isPossibleDeflateStart(data.bytes, at) ? {} : null;
+  },
+  decompress(data) {
+    return inflate(data);
+  },
+  decompressInto(data, at, output) {
+    // The output can become larger than `output` by one copy before the inflater stops. /slop
+    const inflater = new Inflater(data.subarray(at), new Output(Math.min(output.length, MAX_FIRST_CAPACITY), output.length + MAX_COPY_LENGTH, true));
+    const bytes = inflater.runUntilFull();
+    const count = Math.min(bytes.length, output.length);
+    output.set(bytes.subarray(0, count));
+    return count;
+  },
+} satisfies CompressionScheme;
 
 /**
  * A fast test of the first block header of raw DEFLATE data at `at`. It gives false if the data cannot be DEFLATE data. /slop
@@ -106,6 +131,9 @@ class DeflateDataError {
     this.message = message;
   }
 }
+
+/** The signal of a full output, for `rawDeflate.decompressInto`. /slop */
+const OUTPUT_FULL = Symbol('output full');
 
 /**
  * A Huffman code as a lookup table. The index is the next `bits` bits of the input, first bit in the lowest place. /slop
@@ -194,16 +222,20 @@ class Output {
   bytes: Uint8Array;
   length = 0;
   readonly #maxLength: number;
+  /** If true, a full output stops the inflater with OUTPUT_FULL, which is not an error. /slop */
+  readonly #stopWhenFull: boolean;
 
-  constructor(initialCapacity: number, maxLength: number) {
+  constructor(initialCapacity: number, maxLength: number, stopWhenFull = false) {
     this.bytes = new Uint8Array(Math.max(1, Math.min(initialCapacity, maxLength)));
     this.#maxLength = maxLength;
+    this.#stopWhenFull = stopWhenFull;
   }
 
   /** Makes sure that `count` more bytes fit. /slop */
   reserve(count: number): void {
     const needed = this.length + count;
     if (needed <= this.bytes.length) return;
+    if (needed > this.#maxLength && this.#stopWhenFull) throw OUTPUT_FULL;
     if (needed > this.#maxLength) throw new DeflateDataError(`The output is larger than the maximum of ${this.#maxLength} bytes.`);
     const larger = new Uint8Array(Math.min(Math.max(needed, this.bytes.length * 2), this.#maxLength));
     larger.set(this.bytes.subarray(0, this.length));
@@ -226,6 +258,16 @@ class Inflater {
   constructor(data: Uint8Array, output: Output) {
     this.#data = data;
     this.#output = output;
+  }
+
+  /** Inflates until the end of the data, an error, or a full output. Gives the bytes that it wrote. /slop */
+  runUntilFull(): Uint8Array {
+    try {
+      this.run();
+    } catch (error) {
+      if (error !== OUTPUT_FULL && !(error instanceof DeflateDataError)) throw error;
+    }
+    return this.#output.bytes.subarray(0, this.#output.length);
   }
 
   run(): Decompressed {
