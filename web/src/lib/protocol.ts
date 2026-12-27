@@ -38,6 +38,8 @@ export interface SongStats {
 export interface ExportedFile {
   name: string;
   data: Uint8Array<ArrayBuffer>;
+  /** If the files of one song must stay together, the name of their folder in a zip of many songs. /slop */
+  folder?: string;
 }
 
 export type ExportKind = 'midi' | 'raw';

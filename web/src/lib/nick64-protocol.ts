@@ -3,6 +3,10 @@
 import type { ExportKind, ExportedFile, SongStats } from './protocol.ts';
 import type { SustainPedalOutput } from '../../../core/src/sustain.ts';
 
+/** The name of the file that tells the tempo of each MIDI file of a song with tempo parts. /slop */
+// [COPY] [USER-FACING] /slop
+export const TEMPO_INFO_FILE = 'info.txt';
+
 export interface Nick64Options {
   groupByInstrument: boolean;
   loopCount: number;

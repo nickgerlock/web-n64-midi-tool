@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { exportMidi, exportMidiFiles } from '../src/export.ts';
+import { exportMidi, exportMidiFiles, tempoPartsInfo } from '../src/export.ts';
 import { findAllSongs } from '../src/profiles.ts';
 import { loadRom } from '../src/rom.ts';
 import type { Sequence, Song } from '../src/song.ts';
@@ -97,4 +97,31 @@ test('gives one MIDI file for each tempo part, or one file with a warning', () =
   assert.deepEqual(one.warnings, [
     'Some tracks have a different tempo in the game: Track 2. This file uses the tempo of Track 1, so the other tracks do not play at their correct times.',
   ]);
+});
+
+test('gives the tempo and the tracks of each tempo part in the info text', () => {
+  const sequence = (names: string[], tempo: Sequence['tempo']): Sequence => ({ ticksPerBeat: 48, tempo, tracks: names.map((name) => ({ name, events: [] })) });
+  const info = tempoPartsInfo([
+    { name: 'Song (tempo part 1 of 2).mid', sequence: sequence(['Track 1', 'Track 2'], [{ tick: 0, beatsPerMinute: 128 }]) },
+    { name: 'Song (tempo part 2 of 2).mid', sequence: sequence(['Track 3'], [{ tick: 0, beatsPerMinute: 100 }, { tick: 96, beatsPerMinute: 90.5, rampLength: 48 }]) },
+  ]);
+  assert.equal(
+    info,
+    [
+      'The tracks of this song have different tempos in the game, so each tempo has its own MIDI file.',
+      'Start all files at the same time to hear the music as in the game.',
+      '',
+      'Song (tempo part 1 of 2).mid',
+      '  Tempo: 128 BPM',
+      '  Tracks:',
+      '    Track 1',
+      '    Track 2',
+      '',
+      'Song (tempo part 2 of 2).mid',
+      '  Tempo: 100 BPM at the start, then it changes (from 90.5 BPM to 100 BPM)',
+      '  Tracks:',
+      '    Track 3',
+      '',
+    ].join('\n'),
+  );
 });

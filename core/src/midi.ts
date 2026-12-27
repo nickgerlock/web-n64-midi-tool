@@ -16,7 +16,7 @@ const CONTROLLER_NUMBERS = {
   sustain: 64,
 } as const satisfies Record<ControlName, number>;
 
-const DEFAULT_BEATS_PER_MINUTE = 120;
+export const DEFAULT_BEATS_PER_MINUTE = 120;
 const RPN_PITCH_BEND_RANGE = 0;
 /** The value of this RPN is 64 + the change of pitch in semitones. /slop */
 const RPN_COARSE_TUNE = 2;

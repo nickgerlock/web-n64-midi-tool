@@ -1,8 +1,8 @@
 import { groupByInstrument } from './group.ts';
-import { writeMidi } from './midi.ts';
+import { DEFAULT_BEATS_PER_MINUTE, writeMidi } from './midi.ts';
 import { renderSong } from './render.ts';
 import { failure, success, type Result } from './result.ts';
-import type { Sequence, Song } from './song.ts';
+import type { Sequence, Song, TempoChange } from './song.ts';
 import { extendSustainedNotes, type SustainPedalOutput } from './sustain.ts';
 
 export interface MidiExportOptions {
@@ -54,6 +54,31 @@ export function exportMidiFiles(song: Song, options: MidiExportOptions = {}): Re
     files.push({ ...exported.value, tempoPart: { number: index + 1, count: parts.length } });
   }
   return success(files, warnings);
+}
+
+/**
+ * Gives the text of the info file for the MIDI files of a song with tempo parts (see exportMidiFiles): for each /slop
+ * file, its name, its tempo and the names of its tracks. In a file, all tracks have the tempo of the file. /slop
+ */
+export function tempoPartsInfo(files: { name: string; sequence: Sequence }[]): string {
+  // [COPY] [USER-FACING] /slop
+  const lines = ['The tracks of this song have different tempos in the game, so each tempo has its own MIDI file.', 'Start all files at the same time to hear the music as in the game.'];
+  for (const file of files) {
+    // [COPY] [USER-FACING] /slop
+    lines.push('', file.name, `  Tempo: ${tempoText(file.sequence.tempo)}`, '  Tracks:', ...file.sequence.tracks.map((track, index) => `    ${track.name ?? `Track ${index + 1}`}`));
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** The start tempo of a sequence, and the range of its tempo changes, as text. /slop */
+function tempoText(tempo: TempoChange[]): string {
+  const bpm = (value: number) => `${Number(value.toFixed(2))} BPM`;
+  const start = tempo[0]?.tick === 0 ? tempo[0].beatsPerMinute : DEFAULT_BEATS_PER_MINUTE;
+  const values = [start, ...tempo.map((change) => change.beatsPerMinute)];
+  const lowest = Math.min(...values);
+  const highest = Math.max(...values);
+  // [COPY] [USER-FACING] /slop
+  return lowest === highest ? bpm(start) : `${bpm(start)} at the start, then it changes (from ${bpm(lowest)} to ${bpm(highest)})`;
 }
 
 /**

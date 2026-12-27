@@ -437,7 +437,7 @@ export class Session {
       } else if (files.length === 1) {
         download(new Blob([files[0].data]), files[0].name);
       } else {
-        download(makeZip(files), `${files[0].name.replace(/\.[^.]*$/, '')}.zip`);
+        download(makeZip(files), `${files[0].folder ?? files[0].name.replace(/\.[^.]*$/, '')}.zip`);
       }
     } finally {
       this.busy = false;
@@ -456,7 +456,10 @@ export class Session {
         this.progress = { done: i, total: rows.length };
         const files = await this.#exportSong(rows[i], kind);
         if (!files.length) empty++;
-        for (const f of files) all.push(rows[i].source === 'sfx' ? { ...f, name: `SFX/${f.name}` } : f);
+        for (const f of files) {
+          const name = f.folder ? `${f.folder}/${f.name}` : f.name;
+          all.push({ ...f, name: rows[i].source === 'sfx' ? `SFX/${name}` : name });
+        }
       }
       this.progress = { done: rows.length, total: rows.length };
       if (!all.length) {
