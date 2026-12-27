@@ -8,6 +8,7 @@ import { compressedFiles } from '../song-finders/compressed-files.ts';
 import type { SongFinder } from '../song-finders/song-finder.ts';
 import { dcArgumentSize, findDcRule, type DcRule } from './konami-driver.ts';
 import type { StaticSequenceFormat } from './sequence-format.ts';
+import { START_TEMPO, tempoGroups, type TempoTrack } from './konami-tempo.ts';
 import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-loops.ts';
 
 /**
@@ -304,34 +305,63 @@ function decode(bytes: Uint8Array, dcRule: DcRule | undefined): Result<Sequence>
     names.push(name, `${name} drums`);
   }
 
-  const combined = combineTrackLoops(alignLoops(read), names, warnings);
-  const tempoMaps: { name: string; tempo: TempoChange[] }[] = [];
+  // Each voice of the driver has its own tempo. A MIDI file has one tempo, so voices whose tempos phase go into /slop
+  // separate parts (see sameTempo). The sequence itself has all voices, with the tempo of the first part. /slop
+  const voices = read.flatMap((track, index) => (index % 2 === 0 && [...track.events, ...read[index + 1]!.events].some((event) => event.type === 'note') ? [index] : []));
+  const groups = tempoGroups(voices.map((index) => tempoTrack(read[index]!, read[index + 1]!))).map((group) => group.map((member) => voices[member]!));
+  if (groups.length < 2) {
+    const sequence = buildSequence(read, names, read.map((_, index) => index), warnings, true);
+    return success(sequence, warnings.list());
+  }
+  const all = buildSequence(read, names, read.map((_, index) => index), new WarningList(), false);
+  const tempoParts = groups.map((group) => buildSequence(read, names, group.flatMap((index) => [index, index + 1]), warnings, true));
+  return success({ ...all, tempoParts }, warnings.list());
+}
+
+/** The tempo commands and the loop of a voice, from its melodic track and its drum track. /slop */
+function tempoTrack(melodic: TrackWithLoop<TrackEvent>, drums: TrackWithLoop<TrackEvent>): TempoTrack {
+  const tempo = melodic.events.flatMap((event) =>
+    event.type === 'tempo' ? [{ tick: event.tick, beatsPerMinute: event.beatsPerMinute, ...(event.rampLength !== undefined && { rampLength: event.rampLength }) }] : [],
+  );
+  const end = Math.max(1, ...[...melodic.events, ...drums.events].map((event) => event.tick + (event.type === 'note' ? event.length : 0)));
+  return { tempo, end, ...(melodic.loop && { loop: melodic.loop }) };
+}
+
+/**
+ * Makes a sequence from some of the tracks that the reader read (`indexes`), with the tempo of the first of them that /slop
+ * sets a tempo. If `driftWarnings` is true, a warning tells about each track that moves away from that tempo by more /slop
+ * than MAX_TEMPO_DRIFT. Many tracks change the tempo 1 or 2 ticks before or after the first track, and that is not audible. /slop
+ */
+function buildSequence(read: TrackWithLoop<TrackEvent>[], allNames: string[], indexes: number[], warnings: WarningList, driftWarnings: boolean): Sequence {
+  const names = indexes.map((index) => allNames[index]!);
+  const combined = combineTrackLoops(alignLoops(indexes.map((index) => read[index]!)), names, warnings);
+  const tempoMaps: { name: string; tempo: TempoChange[]; end: number }[] = [];
   const tracks: Track[] = [];
-  for (const [index, events] of combined.events.entries()) {
-    const percussion = index % 2 === 1;
-    if (!percussion) tempoMaps.push({ name: names[index]!, tempo: tempoChanges(events) });
+  for (const [position, events] of combined.events.entries()) {
+    const percussion = indexes[position]! % 2 === 1;
+    const end = Math.max(0, ...events.map((event) => event.tick + (event.type === 'note' ? event.length : 0)));
+    if (!percussion) tempoMaps.push({ name: names[position]!, tempo: tempoChanges(events), end });
     const music = events.filter((event): event is SequenceEvent => event.type !== 'tempo' && event.type !== 'bend');
     if (!music.some((event) => event.type === 'note')) continue;
     const { events: bent, pitchBendRange } = applyBends(events, music);
-    tracks.push({ name: names[index]!, ...(percussion && { percussion }), ...(pitchBendRange !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange }), events: bent });
+    tracks.push({ name: names[position]!, ...(percussion && { percussion }), ...(pitchBendRange !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange }), events: bent });
   }
-  // Each voice of the driver has its own tempo. MIDI has one tempo, so the sequence uses the tempo of the first voice /slop
-  // that sets a tempo. A warning tells about each track that moves away from that tempo by more than MAX_TEMPO_DRIFT. /slop
-  // Many tracks change the tempo 1 or 2 ticks before or after the first track, and that is not audible. /slop
   const withTempo = tempoMaps.filter((map) => map.tempo.length > 0);
-  const tempo = withTempo[0]?.tempo ?? [];
-  const end = Math.max(0, ...combined.events.flat().map((event) => event.tick + (event.type === 'note' ? event.length : 0)));
-  for (const map of withTempo.slice(1)) {
-    const drift = tempoDrift(tempo, map.tempo, end);
-    if (drift > MAX_TEMPO_DRIFT) {
-      // [COPY] [USER-FACING] /slop
-      warnings.add(
-        `${map.name}: the tempo changes are not the same as in ${withTempo[0]!.name}, and the notes of the two tracks move apart by up to ${drift.toFixed(2)} seconds. The sequence uses the tempo of ${withTempo[0]!.name}.`,
-      );
+  const leader = withTempo[0];
+  // The driver starts each track with the tempo START_TEMPO. /slop
+  const tempo = leader?.tempo[0]?.tick === 0 ? leader.tempo : [{ tick: 0, beatsPerMinute: START_TEMPO }, ...(leader?.tempo ?? [])];
+  if (driftWarnings && leader) {
+    for (const map of withTempo.slice(1)) {
+      const drift = tempoDrift(tempo, map.tempo, Math.min(map.end, Math.max(...tempoMaps.map((other) => other.end))));
+      if (drift > MAX_TEMPO_DRIFT) {
+        // [COPY] [USER-FACING] /slop
+        warnings.add(
+          `${map.name}: the tempo changes are not the same as in ${leader.name}, and the notes of the two tracks move apart by up to ${drift.toFixed(2)} seconds. The sequence uses the tempo of ${leader.name}.`,
+        );
+      }
     }
   }
-
-  return success({ ticksPerBeat: TICKS_PER_BEAT, tempo, tracks, ...(combined.loop && { loop: combined.loop }) }, warnings.list());
+  return { ticksPerBeat: TICKS_PER_BEAT, tempo, tracks, ...(combined.loop && { loop: combined.loop }) };
 }
 
 /** The largest time, in seconds, that a track can move away from the tempo of the sequence with no warning. /slop */
@@ -354,13 +384,13 @@ function tempoDrift(a: TempoChange[], b: TempoChange[], end: number): number {
 
 /**
  * The time of a tick in seconds. A ramp changes the beats per minute linearly to the new value, and the next change /slop
- * stops it, as in the MIDI writer. Before the first change, the tempo is 120 beats per minute, as in MIDI. /slop
+ * stops it, as in the MIDI writer. Before the first change, the tempo is START_TEMPO, as in the driver. /slop
  */
 function secondsAt(tempo: TempoChange[], tick: number): number {
   const secondsPerTick = (beatsPerMinute: number) => 60 / beatsPerMinute / TICKS_PER_BEAT;
   let seconds = 0;
   let at = 0;
-  let beatsPerMinute = 120;
+  let beatsPerMinute: number = START_TEMPO;
   for (const [index, change] of tempo.entries()) {
     if (change.tick >= tick) break;
     seconds += (change.tick - at) * secondsPerTick(beatsPerMinute);

@@ -13,6 +13,11 @@ export type Sequence = {
     start: number;
     end?: number;
   };
+  /**
+   * Groups of the tracks that have different tempos in the game. Each part is a sequence with its own tempo and loop, /slop
+   * and all parts start at the same time. The sequence itself has all tracks, with the tempo of the first part. /slop
+   */
+  tempoParts?: Sequence[];
 }
 
 export interface TempoChange {

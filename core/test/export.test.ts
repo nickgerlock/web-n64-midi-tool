@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { exportMidi } from '../src/export.ts';
+import { exportMidi, exportMidiFiles } from '../src/export.ts';
 import { findAllSongs } from '../src/profiles.ts';
 import { loadRom } from '../src/rom.ts';
-import type { Song } from '../src/song.ts';
+import type { Sequence, Song } from '../src/song.ts';
 import { END, sequenceBytes } from './compact-midi-bytes.ts';
 import { expectSuccess } from './expect-success.ts';
 import { readMidi } from './midi-reader.ts';
@@ -74,4 +74,27 @@ test('findAllSongs fails on a ROM where no profile finds songs', () => {
   const bytes = new Uint8Array(0x1000);
   bytes.set([0x80, 0x37, 0x12, 0x40]);
   assert.equal(findAllSongs(loadRom(bytes)).ok, false);
+});
+
+test('gives one MIDI file for each tempo part, or one file with a warning', () => {
+  const part = (name: string, beatsPerMinute: number): Sequence => ({
+    ticksPerBeat: 48,
+    tempo: [{ tick: 0, beatsPerMinute }],
+    tracks: [{ name, events: [{ type: 'note', tick: 0, length: 48, key: 60, velocity: 100 }] }],
+  });
+  const first = part('Track 1', 120);
+  const second = part('Track 2', 60);
+  const parted: Song = { sequences: [{ ...first, tracks: [...first.tracks, ...second.tracks], tempoParts: [first, second] }] };
+
+  const files = expectSuccess(exportMidiFiles(parted));
+  assert.deepEqual(files.value.map((file) => file.tempoPart), [{ number: 1, count: 2 }, { number: 2, count: 2 }]);
+  assert.deepEqual(files.value.map((file) => file.sequence.tempo[0]?.beatsPerMinute), [120, 60]);
+  assert.deepEqual(files.warnings, []);
+
+  const one = expectSuccess(exportMidiFiles(parted, { tempoParts: 'oneFile' }));
+  assert.equal(one.value.length, 1);
+  assert.equal(one.value[0]!.tempoPart, undefined);
+  assert.deepEqual(one.warnings, [
+    'Some tracks have a different tempo in the game: Track 2. This file uses the tempo of Track 1, so the other tracks do not play at their correct times.',
+  ]);
 });

@@ -1,7 +1,7 @@
 // Runs the Nick64 backend (core/) in a worker, so the page stays responsive. /slop
 // Messages are the request and reply types of lib/nick64-protocol.ts. /slop
 
-import { exportMidi } from '../../core/src/export.ts';
+import { exportMidi, exportMidiFiles } from '../../core/src/export.ts';
 import { findAllSongs, type KnownSong } from '../../core/src/profiles.ts';
 import { loadRom } from '../../core/src/rom.ts';
 import { midiStats } from './lib/midi.ts';
@@ -54,11 +54,19 @@ const handlers: Handlers = {
     }
     const decoded = song.decode();
     if (!decoded.ok) throw new Error([...decoded.warnings, decoded.error].join('\n'));
-    const exported = exportMidi(decoded.value, options);
+    const exported = exportMidiFiles(decoded.value, options);
     const messages = [...decoded.warnings, ...exported.warnings];
     if (!exported.ok) throw new Error([...messages, exported.error].join('\n'));
-    // [COPY] [USER-FACING] /slop
-    return { files: [{ name: `${base}.mid`, data: exported.value.midi.slice() }], messages: messages.join('\n') };
+    const files = exported.value.map((file) => ({
+      // [COPY] [USER-FACING] /slop
+      name: file.tempoPart ? `${base} (tempo part ${file.tempoPart.number} of ${file.tempoPart.count}).mid` : `${base}.mid`,
+      data: file.midi.slice(),
+    }));
+    if (files.length > 1) {
+      // [COPY] [USER-FACING] /slop
+      messages.unshift(`The tracks of this song have different tempos in the game, so it has ${files.length} MIDI files, one for each tempo. Start all files at the same time to hear the music as in the game.`);
+    }
+    return { files, messages: messages.join('\n') };
   },
 };
 

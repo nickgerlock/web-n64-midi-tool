@@ -22,7 +22,11 @@ You decided to keep these songs (2026-12-26). Listen to them and make sure that 
 The player code of Hexen answers it: byte 0 is a rest. If you listen, compare the "byte 0 is a rest" files with the /slop
 music of the game: they are now what Nick64 gives. /slop
 
-## Konami songs where the tracks have different tempos /slop
+## Konami songs where the tracks have different tempos (the driver is answered) /slop
+
+The driver of Goemon's Great Adventure gives each track its own tempo, so the game plays these tracks apart (see /slop
+core/FUTURE.md). Nick64 now gives one MIDI file for each tempo. Listen to some split songs, for example Goemon's Great /slop
+Adventure 0x53FC40 (tracks 5 and 6 alone), to make sure that the parts sound correct together. /slop
 
 Each track of the Konami driver has its own tempo. MIDI has one tempo, so Nick64 uses the tempo of the first track that /slop
 sets a tempo, and warns about each track that moves away from it by more than 0.05 seconds (93 of 928 songs). /slop

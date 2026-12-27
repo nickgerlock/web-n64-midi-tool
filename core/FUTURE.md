@@ -117,12 +117,17 @@ Other differences between these drivers and the Nick64 reader: /slop
 
 ## Konami tracks with their own tempo /slop
 
-Each voice of the Konami driver has its own tempo, and in 93 of 928 songs the tracks move apart by more than 0.05 /slop
-seconds. N64MidiTool and Nick64 use the tempo of the first track. Possible changes, after we listen (see TO-CHECK.md): /slop
-- Change the ticks of each track so that its notes play at the correct time with the tempo of the sequence. The /slop
-  timing is then correct, but the notes of that track are not on the beats in a DAW. /slop
-- Find out if a different tempo is a mistake in the data or a part of the music, for example a track that fades /slop
-  out slowly at the end. /slop
+Each track of the Konami driver has its own tempo (from the decompilation of Goemon's Great Adventure: trkUpdate in /slop
+src/sndtrack.c). Nick64 now gives a song whose track tempos phase as one MIDI file for each tempo (see sameTempo in /slop
+konami-tempo.ts). This is in 90 of 928 songs of the 15 local games. Open items: /slop
+- Tracks that only drift stay in one file, with the tempo of the first track. Their notes can be a little early or /slop
+  late. We can move their ticks to the times that the driver steps give. /slop
+- A track goes into a group if it agrees with the first track of the group only, not with all tracks of the group. /slop
+- We use the timing of the driver of Goemon's Great Adventure for all Konami games. /slop
+- The web app has no control to select one file ('oneFile' in MidiExportOptions). /slop
+- In one-file mode, warnings about the loops of the tracks come from the tempo parts, not from the one file. /slop
+- Goemon's Great Adventure fades tracks 1 to 4 for the time of day (camSunDawnDuskWatch in src/camera.c). In many /slop
+  split songs, tracks 5 and 6 have short loops with few keys, possibly a sound layer under the music. /slop
 
 ## The Banjo-Tooie search as a fast profile /slop
 

@@ -156,20 +156,43 @@ test('recognizes a Konami LZ file only if it starts with a sequence header', () 
   assert.equal(konamiLzSequenceFiles.probe?.(file([0, 8, 0, 4, 0, 0, 0, 0]), 0), null);
 });
 
-test('warns about a track with a different tempo only if its notes move away by more than a small time', () => {
+test('keeps tracks in one sequence if their tempos only drift, and splits tracks whose tempos phase', () => {
   const firstTrack = [0xd0, 120, 0x30, 48, 127, 100, 0xd0, 100, 0x30, 192, 127, 100, 0xff];
-  // The tempo change is 1 tick later than in Track 1: the tracks move apart by 2 milliseconds. /slop
+  // The tempo change is 1 tick later than in Track 1. Then the tracks continue with the same tempo. /slop
   const oneTickLater = [0xd0, 120, 0x30, 49, 127, 100, 0xd0, 100, 0x30, 191, 127, 100, 0xff];
   const near = expectSuccess(konami.parse(plainSequence([firstTrack, oneTickLater]), undefined));
   assert.deepEqual(near.warnings, []);
-  // At 60 beats per minute, 4 beats take 4 seconds, not 2. With gate 127 the note sounds for 191 ticks, so 1.98 seconds. /slop
-  const slow = [0xd0, 60, 0x30, 192, 127, 100, 0xff];
-  const far = expectSuccess(konami.parse(plainSequence([[0xd0, 120, 0x30, 192, 127, 100, 0xff], slow]), undefined));
+  assert.equal(near.value.tempoParts, undefined);
   assert.deepEqual(near.value.tempo, [
     { tick: 0, beatsPerMinute: 120 },
     { tick: 48, beatsPerMinute: 100 },
   ]);
-  assert.deepEqual(far.warnings, [
-    'Track 2: the tempo changes are not the same as in Track 1, and the notes of the two tracks move apart by up to 1.98 seconds. The sequence uses the tempo of Track 1.',
+  const slow = [0xd0, 60, 0x30, 192, 127, 100, 0xff];
+  const far = expectSuccess(konami.parse(plainSequence([[0xd0, 120, 0x30, 192, 127, 100, 0xff], slow]), undefined));
+  assert.deepEqual(far.warnings, []);
+  assert.deepEqual(
+    far.value.tempoParts?.map((part) => ({ tempo: part.tempo, tracks: part.tracks.map((track) => track.name) })),
+    [
+      { tempo: [{ tick: 0, beatsPerMinute: 120 }], tracks: ['Track 1'] },
+      { tempo: [{ tick: 0, beatsPerMinute: 60 }], tracks: ['Track 2'] },
+    ],
+  );
+  assert.deepEqual(far.value.tracks.map((track) => track.name), ['Track 1', 'Track 2']);
+});
+
+test('splits looped tracks whose loops move apart on each pass', () => {
+  // Both loops are 48 ticks long, but Track 2 plays them at a different tempo. /slop
+  const looped = (tempo: number) => [0xd0, tempo, 0xeb, 0x30, 48, 127, 100, 0xec, 0xff];
+  const same = expectSuccess(konami.parse(plainSequence([looped(100), looped(100)]), undefined));
+  assert.equal(same.value.tempoParts, undefined);
+  const phasing = expectSuccess(konami.parse(plainSequence([looped(100), looped(101)]), undefined));
+  assert.equal(phasing.value.tempoParts?.length, 2);
+});
+
+test('starts the tempo at 128, as the driver does, when a track sets no tempo at tick 0', () => {
+  const sequence = parse(plainSequence([[0x30, 48, 127, 100, 0xd0, 100, 0x30, 48, 127, 100, 0xff]]));
+  assert.deepEqual(sequence.tempo, [
+    { tick: 0, beatsPerMinute: 128 },
+    { tick: 48, beatsPerMinute: 100 },
   ]);
 });
