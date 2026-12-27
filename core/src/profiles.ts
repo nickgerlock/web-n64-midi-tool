@@ -25,7 +25,7 @@ import {
 } from './sequence-formats/compact-midi.ts';
 import { eadFormat } from './sequence-formats/ead/ead.ts';
 import { eadSequenceTable } from './sequence-formats/ead/tables.ts';
-import { konami, konamiLzSequenceFiles } from './sequence-formats/konami.ts';
+import { konami, konamiSequences } from './sequence-formats/konami.ts';
 import { isSngStart, sng, SNG_START_LENGTH } from './sequence-formats/sng.ts';
 import { standardMidi } from './sequence-formats/standard-midi.ts';
 import { archiveFiles } from './song-finders/archive-files.ts';
@@ -146,7 +146,7 @@ export const knownProfiles: readonly KnownProfile[] = [
   knownProfile('compact-midi', 'Compact MIDI (libultra)', { format: compactMidi, finder: scan() }),
   knownProfile('sng', 'SNG sequences', { format: sng, finder: scan() }),
   knownProfile('standard-midi', 'Standard MIDI files', { format: standardMidi, finder: scan({ alignment: 1 }) }),
-  knownProfile('konami', 'Konami sequences in Konami LZ files', { format: konami, finder: compressedFiles(konamiLzSequenceFiles, { alignment: 16 }) }),
+  knownProfile('konami', 'Konami sequences in Konami LZ files', { format: konami, finder: konamiSequences() }),
   knownProfile('compact-midi-rare-zip', 'Compact MIDI in Rare zip files', { format: compactMidi, finder: compressedFiles(rareZip, { alignment: 2 }) }),
   knownProfile('compact-midi-gzip', 'Compact MIDI in gzip files', { format: compactMidi, finder: compressedFiles(gzip, { alignment: 2 }) }),
   knownProfile('standard-midi-titus', 'Standard MIDI in Titus files', { format: standardMidi, finder: compressedFiles(titus, { alignment: 2 }) }),

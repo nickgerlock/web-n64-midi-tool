@@ -104,13 +104,31 @@ test('puts drums on their own percussion track', () => {
   assert.deepEqual(notes(sequence, 'Track 1').map((note) => note.key), [0x30]);
 });
 
-test('reads a checked header and finds the size of 0xDC from the data', () => {
+test('reads 0xDC with the size of the driver rule, and finds the sequence without the rule', () => {
   // With 2 bytes for 0xDC, a command (0xD5) comes after it. /slop
   const bytes = checkedSequence([[0xdc, 1, 0, 0xd5, 0x80, 0x30, 12, 64, 100, 0xff], [0x32, 12, 64, 100, 0xff]]);
-  const sequence = parse(bytes);
-  assert.deepEqual(notes(sequence, 'Track 2').map((note) => note.key), [0x32]);
-  assert.equal(track(sequence, 'Track 1').events.find((event) => event.type === 'formatSpecific')?.type, 'formatSpecific');
   assert.deepEqual(konami.probe?.(new ByteReader(bytes), 0), { length: bytes.length });
+  const sequence = expectSuccess(konami.parse(bytes, { dcRule: { kind: 'fixed', size: 2 } })).value;
+  assert.deepEqual(notes(sequence, 'Track 1').map((note) => note.key), [0x30]);
+  assert.deepEqual(notes(sequence, 'Track 2').map((note) => note.key), [0x32]);
+});
+
+test('reads 0xDC with the size of its sub-command', () => {
+  const bytes = checkedSequence([[0xdc, 0x0d, 1, 0, 0x30, 12, 64, 100, 0xff]]);
+  const sequence = expectSuccess(konami.parse(bytes, { dcRule: { kind: 'subCommands', sizes: { 0x0d: 3 } } })).value;
+  assert.deepEqual(notes(sequence, 'Track 1').map((note) => note.key), [0x30]);
+});
+
+test('stops a track at 0xDC when the size is not known, and warns', () => {
+  const bytes = checkedSequence([[0x31, 12, 64, 100, 0xdc, 1, 0, 0xd5, 0x80, 0x30, 12, 64, 100, 0xff], [0x32, 12, 64, 100, 0xff]]);
+  const { value: sequence, warnings } = expectSuccess(konami.parse(bytes, undefined));
+  assert.deepEqual(notes(sequence, 'Track 1').map((note) => note.key), [0x31]);
+  assert.deepEqual(notes(sequence, 'Track 2').map((note) => note.key), [0x32]);
+  assert.deepEqual(warnings, [
+    'Track 1: it has the command 0xDC, but the sound driver of this ROM is not known, so the size of the command is not known. The track stops at tick 12.',
+  ]);
+  const subCommand = konami.parse(checkedSequence([[0xdc, 0x02, 0, 0xff]]), { dcRule: { kind: 'subCommands', sizes: { 0x0d: 3 } } });
+  assert.match(expectSuccess(subCommand).warnings[0]!, /the sub-command 0x2 is not known/);
 });
 
 test('moves the key of the coarse tune and the fine tune to the pitch bend', () => {

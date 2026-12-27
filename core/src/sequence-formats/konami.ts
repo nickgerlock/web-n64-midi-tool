@@ -4,6 +4,9 @@ import { DEFAULT_PITCH_BEND_RANGE, type ControlName, type NoteEvent, type Sequen
 import { WarningList } from '../warnings.ts';
 import type { CompressionScheme } from '../compression/compression-scheme.ts';
 import { decompressKonamiLzStart, konamiLz } from '../compression/konami-lz.ts';
+import { compressedFiles } from '../song-finders/compressed-files.ts';
+import type { SongFinder } from '../song-finders/song-finder.ts';
+import { dcArgumentSize, findDcRule, type DcRule } from './konami-driver.ts';
 import type { StaticSequenceFormat } from './sequence-format.ts';
 import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-loops.ts';
 
@@ -31,16 +34,35 @@ import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-l
  *   track too many in some checked headers, when the length word is also a possible offset. /slop
  * - 0xD9 changes the release of the envelope (N64MidiTool: "section hold note"), and 0xEF is the reverb send. /slop
  */
-export const konami: StaticSequenceFormat = {
+export const konami: StaticSequenceFormat<KonamiParams | undefined> = {
   id: 'konami',
   probe(data, at) {
     const layout = readLayout(at === 0 ? data.bytes : data.bytes.subarray(at));
     return layout && layout.noteCount > 0 ? { length: layout.length } : null;
   },
-  parse(data) {
-    return decode(data);
+  parse(data, params) {
+    return decode(data, params?.dcRule);
   },
 };
+
+/** What the reader must know about the sound driver of the ROM. Without it, the reader does not know 0xDC. /slop */
+export interface KonamiParams {
+  dcRule: DcRule | undefined;
+}
+
+/** Finds Konami sequences in the Konami LZ files of a ROM, and gives each one the 0xDC rule of the driver of the ROM. /slop */
+export function konamiSequences(): SongFinder<KonamiParams | undefined> {
+  const files = compressedFiles<KonamiParams | undefined>(konamiLzSequenceFiles, { alignment: 16 });
+  return {
+    find(rom, format) {
+      const found = files.find(rom, format);
+      if (!found.ok || found.value.length === 0) return found;
+      const params: KonamiParams = { dcRule: findDcRule(rom.bytes) };
+      const songs = found.value.map((song) => ({ ...song, sequences: song.sequences.map((sequence) => ({ ...sequence, params })) }));
+      return success(songs, found.warnings);
+    },
+  };
+}
 
 /**
  * Konami LZ files that start with a Konami sequence header. Use it to find Konami sequences in a ROM. /slop
@@ -91,8 +113,9 @@ const END_COMMANDS: ReadonlySet<number> = new Set([0xdb, 0xf4, 0xf5, 0xf6, 0xf7,
 
 /**
  * 0xDC has a different number of argument bytes in different driver versions: 0 in Castlevania (where it does /slop
- * nothing), 1 in Goemon's Great Adventure and 2 in Hybrid Heaven (from the driver code of each game). The data of /slop
- * International Track & Field 2000 agrees only with 3. The reader finds the size from the data: the size with which /slop
+ * nothing), 1 in Goemon's Great Adventure, 2 in Hybrid Heaven and 3 in International Track & Field 2000 (from the driver /slop
+ * code of each game). The notes use the size from the driver code of the ROM (see findDcRule). /slop
+ * The probe does not have the ROM, so it uses these sizes only to find sequences and their length: a size with which /slop
  * each track ends just before the next track, with no note of duration 0. If more than one size does this, it uses /slop
  * the size that agrees best with the data (see betterScan), then the first size in this list. /slop
  */
@@ -127,8 +150,6 @@ type HeaderVariant = 'plain' | 'checked';
 interface Layout {
   variant: HeaderVariant;
   trackOffsets: number[];
-  /** The number of argument bytes of 0xDC in this sequence. /slop */
-  dcSize: number;
   /** The number of bytes of the sequence. /slop */
   length: number;
   noteCount: number;
@@ -190,8 +211,8 @@ function readLayout(bytes: Uint8Array): Layout | null {
     if (scanned && (!best || betterScan(scanned, best.scanned))) best = { dcSize, scanned };
   }
   if (!best) return null;
-  const { dcSize, scanned } = best;
-  return { variant, trackOffsets, dcSize, length: variant === 'checked' ? end : scanned.end, noteCount: scanned.noteCount };
+  const { scanned } = best;
+  return { variant, trackOffsets, length: variant === 'checked' ? end : scanned.end, noteCount: scanned.noteCount };
 }
 
 interface Scanned {
@@ -265,7 +286,7 @@ interface BendEvent {
   rampLength?: number;
 }
 
-function decode(bytes: Uint8Array): Result<Sequence> {
+function decode(bytes: Uint8Array, dcRule: DcRule | undefined): Result<Sequence> {
   const layout = readLayout(bytes);
   // [COPY] [USER-FACING] /slop
   if (!layout) return failure('The data does not start with a valid Konami sequence header.');
@@ -275,7 +296,7 @@ function decode(bytes: Uint8Array): Result<Sequence> {
   for (const [index, offset] of layout.trackOffsets.entries()) {
     // [COPY] [USER-FACING] /slop
     const name = `Track ${index + 1}`;
-    const played = playTrack(new ByteReader(bytes), offset, layout.dcSize, name, warnings);
+    const played = playTrack(new ByteReader(bytes), offset, dcRule, name, warnings);
     // [COPY] [USER-FACING] /slop
     if (!played.ok) return failure(`${name}: ${played.error}`, warnings.list());
     const { melodic, drums, loop } = played.value;
@@ -470,7 +491,7 @@ const MAX_PASSES = 4;
  * passes until a pass is the same as the pass before. Then the loop is the earlier of the two passes. The passes /slop
  * before it stay written out. A pass can be different, for example if a note of the previous pass continues into it. /slop
  */
-function playTrack(data: ByteReader, offset: number, dcSize: number, name: string, warnings: WarningList): Result<PlayedTrack> {
+function playTrack(data: ByteReader, offset: number, dcRule: DcRule | undefined, name: string, warnings: WarningList): Result<PlayedTrack> {
   const cursor = data.cursor(offset);
   const melodic: TrackEvent[] = [];
   const drums: TrackEvent[] = [];
@@ -796,8 +817,23 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
         slideAfter(held, start, bend);
         break;
       }
+      case DC: {
+        const subCommand = dcRule?.kind === 'subCommands' && cursor.offset < data.length ? data.u8(cursor.offset) : undefined;
+        const size = dcArgumentSize(dcRule, subCommand);
+        if (size !== undefined) {
+          other(command, size);
+          break;
+        }
+        // With a wrong size, the next bytes are read as wrong notes and commands, so the track stops here. /slop
+        // [COPY] [USER-FACING] /slop
+        const unknown = subCommand === undefined ? 'the sound driver of this ROM is not known' : `the sub-command ${hex(subCommand)} is not known`;
+        // [COPY] [USER-FACING] /slop
+        warnings.add(`${name}: it has the command 0xDC, but ${unknown}, so the size of the command is not known. The track stops at tick ${tick}.`);
+        stopTied();
+        return success({ melodic, drums });
+      }
       default:
-        other(command, command === DC ? dcSize : COMMAND_SIZES[command as keyof typeof COMMAND_SIZES]);
+        other(command, COMMAND_SIZES[command as keyof typeof COMMAND_SIZES]);
     }
   }
 }
