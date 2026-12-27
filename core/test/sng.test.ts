@@ -111,6 +111,15 @@ test('finds that 0x60 is the rest note when a note byte is 0x60 or more, and the
   ]);
 });
 
+test('plays note bytes from 0x61 when the rest note is 0x60', () => {
+  const data = oldSng({ tracks: [[0x00, 0x64, 0x10, 0x60, 0x64, 0x10, 0x61, 0x64, 0x10, 0x80]] });
+  const { value: sequence } = expectSuccess(sng.parse(data));
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [
+    [0, 12, 16, 100],
+    [32, 109, 16, 100],
+  ]);
+});
+
 test('plays note bytes from 0x60 when the rest note is 0x00', () => {
   const data = oldSng({ tracks: [[0x00, 0x64, 0x10, 0x70, 0x64, 0x10, 0x80]] });
   const { value: sequence } = expectSuccess(sng.parse(data, { restNote: 0x00 }));

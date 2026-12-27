@@ -130,6 +130,15 @@ move to the times of the first track (see tickMapping), so all notes play at the
 - Goemon's Great Adventure fades tracks 1 to 4 for the time of day (camSunDawnDuskWatch in src/camera.c). In many /slop
   split songs, tracks 5 and 6 have short loops with few keys, possibly a sound layer under the music. /slop
 
+## Konami settings that stay after a drum note /slop
+
+In the decompilation of Goemon's Great Adventure (sndCmdDrumInstrument in src/sndcmd.c), a drum note sets the /slop
+instrument, the bank (0), the tuning, the envelope and the volume of the track from the drum table, and they stay. /slop
+A later melodic note with no instrument command between plays with these settings. In the 15 local games, this occurs /slop
+only in 3 songs (Goemon's Great Adventure, International Superstar Soccer '98, Mystical Ninja Starring Goemon), /slop
+2 notes each. No instrument command comes after a drum on a track whose bank is not 0. To do this correctly, the /slop
+reader must have the drum table of the game (see the soundfont ripper). /slop
+
 ## The Banjo-Tooie search as a fast profile /slop
 
 The compressed files of Banjo-Tooie have no magic word, so `compressedFiles(banjoTooieRareZip)` tries to decompress /slop

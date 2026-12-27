@@ -44,7 +44,8 @@ export const sng: StaticSequenceFormat<SngParams | void> = {
 export interface SngParams {
   /**
    * The note byte that is a rest. It depends on the version of the sound driver of the game. /slop
-   * With 0x60, all bytes from 0x60 are rests, and 0x00 is a note (Mario Golf, Rocket, Wetrix). /slop
+   * With 0x60, only 0x60 is a rest, and 0x00 is a note (Mario Golf, Rocket, Wetrix). The driver code of 9 games shows /slop
+   * that bytes from 0x61 to 0x7F are notes (for example NFL Blitz and Top Gear Rally 2). /slop
    * With 0x00, only 0x00 is a rest, and all other bytes are notes (Snowboard Kids, from its decompiled player, and /slop
    * Milo's Astro Lanes, from its data). /slop
    * If you do not set it, the parser finds it from the song: if a note byte is 0x60 or more, the rest note is 0x60. /slop
@@ -489,7 +490,7 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
       readNextLength = false;
       if (command === 0) context.usesZeroNote = true;
       if (command >= HIGH_REST_NOTE) context.usesHighNotes = true;
-      const isRest = restNote === ZERO_REST_NOTE ? command === 0 : command >= HIGH_REST_NOTE;
+      const isRest = command === restNote;
       // In all test games, velocity 0 occurs only on rests. /slop
       if (!isRest && velocity > 0) {
         // When the end release is as long as the note, the release starts with the note. The sample still plays its /slop
