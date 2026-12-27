@@ -89,27 +89,32 @@ interface Header {
  * end with an end-of-track event (see trackEnd). /slop
  */
 function readHeader(data: ByteReader, at: number): Result<Header> {
+  // [COPY] [USER-FACING] /slop
   if (!hasHeaderTag(data.bytes, at) || at + 14 > data.length) return failure(`There is no "${HEADER_TAG}" chunk at ${hex(at)}.`);
   const headerLength = data.u32(at + 4);
   const format = data.u16(at + 8);
   const trackCount = data.u16(at + 10);
   const division = data.u16(at + 12);
   if (headerLength < MIN_HEADER_LENGTH || format > 2 || trackCount === 0 || division === 0) {
+    // [COPY] [USER-FACING] /slop
     return failure(`The "${HEADER_TAG}" chunk at ${hex(at)} is not valid.`);
   }
 
   const tracks: Header['tracks'] = [];
   let position = at + 8 + headerLength;
   while (tracks.length < trackCount) {
+    // [COPY] [USER-FACING] /slop
     if (position + 8 > data.length) return failure(`The file stops after ${tracks.length} of ${trackCount} track chunks.`);
     const tag = tagAt(data, position);
     const end = position + 8 + data.u32(position + 4);
+    // [COPY] [USER-FACING] /slop
     if (end > data.length) return failure(`The "${tag}" chunk at ${hex(position)} goes past the end of the data.`);
     if (tag === TRACK_TAG) {
       const realEnd = trackEnd(data.bytes, position + 8, end);
       tracks.push({ start: position + 8, end: realEnd, ...(realEnd > end && { extraLength: realEnd - end }) });
       position = realEnd;
     } else if (!/^[\x20-\x7e]{4}$/.test(tag)) {
+      // [COPY] [USER-FACING] /slop
       return failure(`There is no chunk at ${hex(position)}.`);
     } else {
       position = end;
@@ -207,9 +212,11 @@ function decode(data: ByteReader): Result<Sequence> {
   const header = readHeader(data, 0);
   if (!header.ok) return header;
   const { format, tracks: chunks, division } = header.value;
+  // [COPY] [USER-FACING] /slop
   if (format === 2) return failure('The file is format 2 (independent sequences in one file). The reader cannot read this format.');
   const warnings = new WarningList();
   const { ticksPerBeat, fixedTempo } = timing(division);
+  // [COPY] [USER-FACING] /slop
   if (ticksPerBeat === 0) return failure('The division of the file gives 0 ticks per beat.');
   if (fixedTempo) warnings.add('The file gives its times in SMPTE frames. The sequence uses a fixed tempo of 60 beats per minute.');
 
@@ -221,11 +228,13 @@ function decode(data: ByteReader): Result<Sequence> {
 
   for (const [index, chunk] of chunks.entries()) {
     if (chunk.extraLength) {
+      // [COPY] [USER-FACING] /slop
       warnings.add(
         `Track chunk ${index + 1}: its length is ${chunk.extraLength} bytes too short. The reader reads the events to the end-of-track event.`,
       );
     }
     const read = readTrackChunk(data, chunk, index, warnings);
+    // [COPY] [USER-FACING] /slop
     if (!read.ok) return failure(`Track chunk ${index + 1}: ${read.error}`, warnings.list());
     const { channels, name, shared } = read.value;
     if (!fixedTempo) tempo.push(...shared.tempo);
@@ -239,6 +248,7 @@ function decode(data: ByteReader): Result<Sequence> {
     tracks.push(...channelTracks);
   }
   if (tracks[0]) tracks[0].events.push(...orphanEvents);
+  // [COPY] [USER-FACING] /slop
   else if (orphanEvents.length > 0) warnings.add('The file has no channel events, so the sequence does not keep its other events.');
   for (const track of tracks) track.events.sort((a, b) => a.tick - b.tick);
 
@@ -295,6 +305,7 @@ function readTrackChunk(data: ByteReader, chunk: Header['tracks'][number], index
     if (first >= 0x80) {
       if (first < 0xf0) status = first;
     } else if (status === 0) {
+      // [COPY] [USER-FACING] /slop
       return failure(`the data byte ${hex(first)} at ${hex(input.offset - 1)} has no status`);
     }
     const isRunning = first < 0x80;
@@ -306,6 +317,7 @@ function readTrackChunk(data: ByteReader, chunk: Header['tracks'][number], index
         result.shared.other.push(formatSpecific(tick, first, first === 0xf0 ? 'System exclusive' : 'System exclusive continuation', bytes));
         continue;
       }
+      // [COPY] [USER-FACING] /slop
       if (first !== 0xff) return failure(`the status ${hex(first)} at ${hex(input.offset - 1)} is not possible in a MIDI file`);
       const type = input.u8();
       const bytes = input.slice(variableLength(input));
@@ -315,6 +327,7 @@ function readTrackChunk(data: ByteReader, chunk: Header['tracks'][number], index
       }
       if (type === META.tempo && bytes.length === 3) {
         const microseconds = (bytes[0]! << 16) | (bytes[1]! << 8) | bytes[2]!;
+        // [COPY] [USER-FACING] /slop
         if (microseconds === 0) return failure(`a tempo at ${hex(input.offset - 3)} is 0`);
         result.shared.tempo.push({ tick, beatsPerMinute: 60_000_000 / microseconds });
       } else if (type === META.trackName && result.name === undefined && tick === 0) {
@@ -364,6 +377,7 @@ function readTrackChunk(data: ByteReader, chunk: Header['tracks'][number], index
       }
     }
   }
+  // [COPY] [USER-FACING] /slop
   if (!ended) warnings.add(`Track chunk ${index + 1}: it has no end-of-track event.`);
 
   for (let channel = 0; channel < CHANNEL_COUNT; channel++) {
@@ -371,6 +385,7 @@ function readTrackChunk(data: ByteReader, chunk: Header['tracks'][number], index
     if (!channelState) continue;
     const finished = channelState.finish(tick);
     if (finished.unfinishedNotes > 0) {
+      // [COPY] [USER-FACING] /slop
       warnings.add(`Track chunk ${index + 1}: some notes on channel ${channel + 1} have no note-off. They stop at the end of the track.`);
     }
     if (finished.events.length > 0) result.channels.set(channel, finished);
@@ -505,6 +520,7 @@ function variableLength(input: Cursor): number {
     value = (value << 7) | (byte & 0x7f);
     if (!(byte & 0x80)) return value;
   }
+  // [COPY] [USER-FACING] /slop
   throw new RangeError(`The variable-length number before ${hex(input.offset)} has more than 4 bytes`);
 }
 

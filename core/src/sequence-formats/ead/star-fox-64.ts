@@ -54,6 +54,7 @@ const layer = changeCommands<Layer>(marioKart64Commands.layer, {
 });
 
 export const starFox64Commands: EadCommandSet = {
+  // [COPY] [USER-FACING] /slop
   name: 'Star Fox 64',
   sequence,
   channel,

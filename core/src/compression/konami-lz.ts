@@ -56,37 +56,45 @@ function decode(data: Uint8Array, limit: number): Result<Decompressed> {
     return { width: word >>> 28, length: word & 0xfffffff };
   };
   const first = readHeader();
+  // [COPY] [USER-FACING] /slop
   if (!first) return failure('The data is too short for a Konami LZ header.');
   const blockCount = first.width === 0 ? 1 : first.width + 1;
   if (first.width !== 0) position += HEADER_SIZE;
   for (let block = 0; block < blockCount; block++) {
     const header = readHeader();
+    // [COPY] [USER-FACING] /slop
     if (!header || header.length < HEADER_SIZE) return failure(`Block ${block + 1} of the Konami LZ data has no valid header.`);
     const end = position + header.length;
+    // [COPY] [USER-FACING] /slop
     if (end > data.length || header.length > MAX_COMPRESSED_LENGTH) return failure(`Block ${block + 1} of the Konami LZ data continues after the end of the data.`);
     position += HEADER_SIZE;
     while (position < end) {
       if (output.length >= limit) return success({ bytes: Uint8Array.from(output), compressedLength: position });
       const command = data[position++]!;
       if (command < 0x80) {
+        // [COPY] [USER-FACING] /slop
         if (position >= end) return failure('The Konami LZ data stops in a copy command.');
         const distance = ((command << 8) | data[position++]!) & 0x3ff;
         if (distance === 0 || distance > output.length) {
+          // [COPY] [USER-FACING] /slop
           return failure(`The Konami LZ data copies from a position that is not in the output, at output byte ${output.length}.`);
         }
         // The copy goes byte by byte, because the source and the target can overlap. /slop
         for (let copied = 0; copied < (command >> 2) + 2; copied++) output.push(output[output.length - distance]!);
       } else if (command < 0xa0) {
         const count = command & 0x1f;
+        // [COPY] [USER-FACING] /slop
         if (position + count > end) return failure('The Konami LZ data stops in a literal command.');
         for (let copied = 0; copied < count; copied++) output.push(data[position++]!);
       } else if (command < 0xe0) {
+        // [COPY] [USER-FACING] /slop
         if (position >= end) return failure('The Konami LZ data stops in a repeat command.');
         const value = data[position++]!;
         for (let copied = 0; copied < (command & 0x1f) + 2; copied++) output.push(value);
       } else {
         let count = (command & 0x1f) + 2;
         if (command === 0xff) {
+          // [COPY] [USER-FACING] /slop
           if (position >= end) return failure('The Konami LZ data stops in a zero command.');
           count = data[position++]! + 2;
         }

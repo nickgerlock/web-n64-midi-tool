@@ -34,8 +34,10 @@ export const titus = {
     return { decompressedLength };
   },
   decompress(data) {
+    // [COPY] [USER-FACING] /slop
     if (data.length < HEADER_SIZE || MAGIC.some((byte, index) => data[4 + index] !== byte)) return failure('The data does not start with a Titus header.');
     const length = readLength(data, 0xe);
+    // [COPY] [USER-FACING] /slop
     if (length > MAX_DECOMPRESSED_LENGTH) return failure(`The Titus header gives a decompressed length of ${length} bytes, which is too large.`);
     const output = new Uint8Array(length);
     const input = new BitInput(data, HEADER_SIZE);
@@ -52,11 +54,13 @@ export const titus = {
         const high = isLong ? readLongCopyHigh(input) : input.bit() ? (input.bits(3) - 8) - 1 : -1;
         const count = isLong ? readLongCopyCount(input) : 2;
         const distance = -(high * 0x100 + low);
+        // [COPY] [USER-FACING] /slop
         if (distance > written) return failure(`The Titus data copies from before the start of the output, at output byte ${written}.`);
         // The copy goes byte by byte, because the source and the target can overlap. /slop
         for (let copied = 0; copied < count && written < length; copied++, written++) output[written] = output[written - distance]!;
       }
     } catch (error) {
+      // [COPY] [USER-FACING] /slop
       if (error instanceof RangeError) return failure(`The Titus data stops after ${data.length} bytes, before the output has ${length} bytes.`);
       throw error;
     }
@@ -118,6 +122,7 @@ class BitInput {
   }
 
   bit(): number {
+    // [COPY] [USER-FACING] /slop
     if (this.#bitsLeft === 0) throw new RangeError('The bit stream stops');
     const value = this.#word & 1;
     this.#word >>= 1;
@@ -134,6 +139,7 @@ class BitInput {
   }
 
   byte(): number {
+    // [COPY] [USER-FACING] /slop
     if (this.#position >= this.#data.length) throw new RangeError('The byte stream stops');
     return this.#data[this.#position++]!;
   }

@@ -1,6 +1,6 @@
 import { ByteReader, hex, type Cursor } from '../bytes.ts';
 import { failure, success, type Result } from '../result.ts';
-import type { ControlName, Sequence, SequenceEvent, TempoChange, Track } from '../song.ts';
+import type { ControlName, NoteEvent, Sequence, SequenceEvent, TempoChange, Track } from '../song.ts';
 import { WarningList } from '../warnings.ts';
 import type { StaticSequenceFormat } from './sequence-format.ts';
 import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-loops.ts';
@@ -70,6 +70,12 @@ const HIGH_REST_NOTE = 0x60;
 /** SNG keys are one octave below MIDI keys. /slop */
 const KEY_OFFSET = 12;
 const DRUM_ENTRY_SIZE = 6;
+/**
+ * A drum note goes on a percussion track. Its key is DRUM_KEY_BASE + the index of its entry in the drum table of the /slop
+ * song. A drum kit for the song must give each key the instrument, the key and the envelope of the entry. The pan of the /slop
+ * entry is a value of the note, so the kit must not pan. /slop
+ */
+const DRUM_KEY_BASE = 36;
 /** The loop start argument that we see in all test games. /slop */
 const LOOP_FOREVER = 0xff;
 
@@ -196,7 +202,12 @@ interface Context {
  * Tempo changes stay in their track until the loops of the tracks are combined. /slop
  * Pitch bend range changes stay in their track until applyPitchBendRanges changes them into pitch bends. /slop
  */
-type TrackEvent = SequenceEvent | ({ type: 'tempo' } & TempoChange) | PitchBendRangeChange;
+type TrackEvent = SequenceEvent | ({ type: 'tempo' } & TempoChange) | PitchBendRangeChange | DrumNote;
+
+/** A note of the drum table. It stays in its track until the tracks are split into melodic and percussion tracks. /slop */
+interface DrumNote extends Omit<NoteEvent, 'type'> {
+  type: 'drumNote';
+}
 
 /** Command 0xA8. The range of the pitch bend stream, in semitones, from this tick. /slop */
 interface PitchBendRangeChange {
@@ -208,6 +219,7 @@ interface PitchBendRangeChange {
 function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
   const warnings = new WarningList();
   const header = readHeader(data, 0);
+  // [COPY] [USER-FACING] /slop
   if (!header) return failure('The data does not start with a known SNG header');
   const context: Context = { data, header, warnings, restNote, usesZeroNote: false, usesHighNotes: false };
 
@@ -225,16 +237,20 @@ function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
   try {
     const streamEnds = blockStarts(data, header);
     if (header.masterTrack !== undefined) {
+      // [COPY] [USER-FACING] /slop
       const master = readTrack(context, header.masterTrack, 'Master track');
       if (!master.ok) return failure(`Master track: ${master.error}`, warnings.list());
       length = Math.max(length, master.value.end);
+      // [COPY] [USER-FACING] /slop
       add(master.value, 'Master track');
     }
     for (let index = 0; index < header.trackCount; index++) {
       const offset = data.u32(header.trackTable + index * 4);
       if (offset === 0) continue;
+      // [COPY] [USER-FACING] /slop
       const name = `Track ${index + 1}`;
       const track = readTrack(context, offset, name);
+      // [COPY] [USER-FACING] /slop
       if (!track.ok) return failure(`${name}: ${track.error}`, warnings.list());
       const streams = [
         ...readStream(data, data.u32(header.volumeTable + index * 4), streamEnds, (tick, value): SequenceEvent => ({ type: 'control', tick, control: 'volume', value })),
@@ -252,14 +268,18 @@ function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
   const tempo: TempoChange[] = [];
   const tracks: Track[] = [];
   for (const [index, events] of combined.events.entries()) {
-    const music = events.filter((event): event is SequenceEvent => {
+    const music = events.filter((event): event is SequenceEvent | DrumNote => {
       if (event.type === 'pitchBendRange') return false;
       if (event.type !== 'tempo') return true;
       tempo.push({ tick: event.tick, beatsPerMinute: event.beatsPerMinute });
       return false;
     });
-    const pitchBendRange = ranges[index]!;
-    if (music.length > 0) tracks.push({ ...(pitchBendRange !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange }), events: music });
+    const range = ranges[index]!;
+    const pitchBendRange = range !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange: range };
+    const melodic = music.filter((event): event is SequenceEvent => event.type !== 'drumNote');
+    const drums = drumTrack(music);
+    if (melodic.length > 0 && (!drums || melodic.some((event) => event.type === 'note' || event.type === 'formatSpecific'))) tracks.push({ ...pitchBendRange, events: melodic });
+    if (drums) tracks.push({ percussion: true, ...pitchBendRange, events: drums });
   }
 
   const sequence: Sequence = {
@@ -269,6 +289,18 @@ function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
     ...(combined.loop && { loop: combined.loop }),
   };
   return success({ sequence, length, usesZeroNote: context.usesZeroNote, usesHighNotes: context.usesHighNotes }, warnings.list());
+}
+
+/**
+ * The events of the percussion track of a track: its drum notes, and the settings of the channel that change how they /slop
+ * sound (controls and pitch bends). Undefined if the track has no drum notes. /slop
+ */
+function drumTrack(events: (SequenceEvent | DrumNote)[]): SequenceEvent[] | undefined {
+  if (!events.some((event) => event.type === 'drumNote')) return undefined;
+  return events.flatMap((event): SequenceEvent[] => {
+    if (event.type === 'drumNote') return [{ ...event, type: 'note' }];
+    return event.type === 'control' || event.type === 'pitchBend' ? [event] : [];
+  });
 }
 
 /**
@@ -453,10 +485,18 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
         // release, so the note gets the shortest length (1 tick) instead of no length. /slop
         const length = cutoff ?? Math.max(step - endRelease, 1);
         if (drumStart !== undefined) {
-          const entry = header.drumTable + (drumStart + command) * DRUM_ENTRY_SIZE;
-          setInstrument(lookUpInstrument(data.u8(entry + 1)));
-          const pan = data.u8(entry + 4) >> 1;
-          events.push({ type: 'note', tick, length, key: data.u8(entry + 5) + KEY_OFFSET + transpose, velocity, pan });
+          const index = drumStart + command;
+          const entry = header.drumTable + index * DRUM_ENTRY_SIZE;
+          // The kit needs the full entry, so an entry after the end of the data is an error. /slop
+          data.u8(entry + DRUM_ENTRY_SIZE - 1);
+          if (DRUM_KEY_BASE + index > 0x7f) {
+            // [COPY] [USER-FACING] /slop
+            warnings.add(`${name}: the drum at tick ${tick} has the index ${index} in the drum table, which is too large for a MIDI key. The note is not in the MIDI.`);
+          } else {
+            // [COPY] [USER-FACING] /slop
+            if (transpose !== 0) warnings.add(`${name}: a drum plays with a transpose of ${transpose} semitones. A drum kit plays its drums without the transpose.`);
+            events.push({ type: 'drumNote', tick, length, key: DRUM_KEY_BASE + index, velocity, pan: data.u8(entry + 4) >> 1 });
+          }
         } else {
           setInstrument(instrument ?? 0);
           events.push({ type: 'note', tick, length, key: command + KEY_OFFSET + transpose, velocity });
@@ -471,6 +511,7 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
         return success({ events, end: cursor.offset });
       case 0x96: {
         if (loopStart === undefined) {
+          // [COPY] [USER-FACING] /slop
           warnings.add(`${name}: it loops back without a loop start. The loop starts at the start of the track.`);
         }
         const loop: TrackLoop = { start: loopStart ?? 0, end: tick };
@@ -511,6 +552,7 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
         break;
       case 0x95: {
         const count = cursor.u8();
+        // [COPY] [USER-FACING] /slop
         if (count !== LOOP_FOREVER) warnings.add(`${name}: it has a loop start with the count ${hex(count)}, which is not known. The loop repeats forever.`);
         loopStart = tick;
         break;
@@ -546,6 +588,7 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
           const { name: commandName, size } = OTHER_COMMANDS[command as keyof typeof OTHER_COMMANDS];
           other(command, commandName, size);
         } else {
+          // [COPY] [USER-FACING] /slop
           return failure(`the command ${hex(command)} at ${hex(cursor.offset - 1)} is not known`);
         }
       }

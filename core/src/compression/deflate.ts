@@ -165,9 +165,11 @@ function buildHuffmanTable(lengths: ArrayLike<number>, allowSingleCode: boolean,
   let left = 1;
   for (let length = 1; length <= MAX_CODE_LENGTH; length++) {
     left = (left << 1) - counts[length]!;
+    // [COPY] [USER-FACING] /slop
     if (left < 0) throw new DeflateDataError(`The ${name} code has more codes than its code lengths permit.`);
   }
   if (left > 0 && !(allowSingleCode && used <= 1 && longest <= 1)) {
+    // [COPY] [USER-FACING] /slop
     throw new DeflateDataError(`The ${name} code is not complete.`);
   }
 
@@ -236,6 +238,7 @@ class Output {
     const needed = this.length + count;
     if (needed <= this.bytes.length) return;
     if (needed > this.#maxLength && this.#stopWhenFull) throw OUTPUT_FULL;
+    // [COPY] [USER-FACING] /slop
     if (needed > this.#maxLength) throw new DeflateDataError(`The output is larger than the maximum of ${this.#maxLength} bytes.`);
     const larger = new Uint8Array(Math.min(Math.max(needed, this.bytes.length * 2), this.#maxLength));
     larger.set(this.bytes.subarray(0, this.length));
@@ -278,6 +281,7 @@ class Inflater {
       if (type === 0) this.#storedBlock();
       else if (type === 1) this.#huffmanBlock(getFixedTables().literalLength, getFixedTables().distance);
       else if (type === 2) this.#dynamicBlock();
+      // [COPY] [USER-FACING] /slop
       else throw new DeflateDataError(`A block at byte ${this.#bytePosition()} has the block type 3, which is not valid.`);
     }
     return { bytes: this.#output.toBytes(), compressedLength: this.#position - (this.#bitCount >> 3) };
@@ -310,6 +314,7 @@ class Inflater {
     this.#fill(table.bits);
     const entry = table.lookup[this.#bitBuffer & ((1 << table.bits) - 1)]!;
     const length = entry & 15;
+    // [COPY] [USER-FACING] /slop
     if (length === 0) throw new DeflateDataError(`The data near byte ${this.#bytePosition()} has a bit pattern that is not a ${name} code.`);
     if (length > this.#bitCount) throw this.#truncated();
     this.#bitBuffer >>>= length;
@@ -335,6 +340,7 @@ class Inflater {
     const length = this.#data[at]! | (this.#data[at + 1]! << 8);
     const complement = this.#data[at + 2]! | (this.#data[at + 3]! << 8);
     if ((length ^ 0xffff) !== complement) {
+      // [COPY] [USER-FACING] /slop
       throw new DeflateDataError(`The stored block at byte ${at} has a length (${length}) that does not agree with its complement.`);
     }
     this.#position += 4;
@@ -351,6 +357,7 @@ class Inflater {
     const distanceCount = this.#bits(5) + 1;
     const codeLengthCount = this.#bits(4) + 4;
     if (literalLengthCount > MAX_LITERAL_LENGTH_CODES || distanceCount > MAX_DISTANCE_CODES) {
+      // [COPY] [USER-FACING] /slop
       throw new DeflateDataError(`A dynamic block has ${literalLengthCount} literal/length codes and ${distanceCount} distance codes, which is too many.`);
     }
 
@@ -370,6 +377,7 @@ class Inflater {
       let value = 0;
       let count: number;
       if (symbol === 16) {
+        // [COPY] [USER-FACING] /slop
         if (index === 0) throw new DeflateDataError('A dynamic block repeats the previous code length, but there is no previous code length.');
         value = lengths[index - 1]!;
         count = 3 + this.#bits(2);
@@ -378,12 +386,14 @@ class Inflater {
       } else {
         count = 11 + this.#bits(7);
       }
+      // [COPY] [USER-FACING] /slop
       if (index + count > lengths.length) throw new DeflateDataError('A dynamic block has more code lengths than its header gives.');
       lengths.fill(value, index, index + count);
       index += count;
     }
 
     const literalLengths = lengths.subarray(0, literalLengthCount);
+    // [COPY] [USER-FACING] /slop
     if (literalLengths[END_OF_BLOCK] === 0) throw new DeflateDataError('A dynamic block has no code for the end of the block.');
     this.#huffmanBlock(
       buildHuffmanTable(literalLengths, true, 'literal/length'),
@@ -404,12 +414,15 @@ class Inflater {
       if (symbol === END_OF_BLOCK) return;
 
       const lengthCode = symbol - 257;
+      // [COPY] [USER-FACING] /slop
       if (lengthCode >= LENGTH_BASES.length) throw new DeflateDataError(`The data has the length code ${symbol}, which is not valid.`);
       const length = LENGTH_BASES[lengthCode]! + this.#bits(LENGTH_EXTRA_BITS[lengthCode]!);
       const distanceCode = this.#symbol(distanceTable, 'distance');
+      // [COPY] [USER-FACING] /slop
       if (distanceCode >= DISTANCE_BASES.length) throw new DeflateDataError(`The data has the distance code ${distanceCode}, which is not valid.`);
       const distance = DISTANCE_BASES[distanceCode]! + this.#bits(DISTANCE_EXTRA_BITS[distanceCode]!);
       if (distance > output.length) {
+        // [COPY] [USER-FACING] /slop
         throw new DeflateDataError(`The data copies from ${distance} bytes back, but the output has only ${output.length} bytes.`);
       }
 

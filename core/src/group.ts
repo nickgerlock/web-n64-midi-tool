@@ -38,11 +38,13 @@ export function groupByInstrument(sequence: Sequence): Result<Sequence> {
     const echoes = findEchoes(group, ECHO_MAX_BEATS * sequence.ticksPerBeat);
     const label = instrumentLabel(group[0]!);
     const mainLanes = assignLanes(group.filter((note) => !echoes.has(note)));
+    // [COPY] [USER-FACING] /slop
     mainLanes.forEach((lane, index) => tracks.push(laneTrack(lane, index === 0 ? label : `${label} (${index + 1})`)));
 
     const byDelay = new Map<number, SourceNote[]>();
     for (const [note, delay] of echoes) (byDelay.get(delay) ?? byDelay.set(delay, []).get(delay)!).push(note);
     for (const [delay, copies] of [...byDelay].sort((a, b) => a[0] - b[0])) {
+      // [COPY] [USER-FACING] /slop
       const name = `${label} (echo, ${delay} ticks later)`;
       const lanes = assignLanes(copies.sort(byStart));
       lanes.forEach((lane, index) => tracks.push(laneTrack(lane, index === 0 ? name : `${name} (${index + 1})`)));
@@ -142,6 +144,7 @@ function instrumentKey(note: SourceNote): string {
 
 function instrumentLabel(note: SourceNote): string {
   const instrument =
+    // [COPY] [USER-FACING] /slop
     note.program === undefined ? 'No instrument' : note.bank !== undefined ? `Bank ${note.bank}, instrument ${note.program}` : `Instrument ${note.program}`;
   return note.percussion ? `Percussion: ${instrument}` : instrument;
 }

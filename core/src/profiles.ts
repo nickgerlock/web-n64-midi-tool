@@ -70,6 +70,7 @@ function knownProfile<P>(id: string, description: string, profile: SequenceStora
       const found = findSongs(rom, profile);
       if (!found.ok) return found;
       const songs = found.value.map((song, index) => ({
+        // [COPY] [USER-FACING] /slop
         name: song.name ?? `Song ${index + 1}`,
         location: song.sequences.map(describeLocation).join(', '),
         soundEffects: song.soundEffects ?? false,
@@ -88,6 +89,7 @@ function rawBytes(rom: Rom, sequence: FoundSequence<unknown>): Uint8Array | null
 
 function describeLocation(sequence: FoundSequence<unknown>): string {
   const length = sequence.length !== undefined ? ` (${hex(sequence.length)} bytes)` : '';
+  // [COPY] [USER-FACING] /slop
   return `${hex(sequence.offset)}${length}${sequence.container ? ` in ${sequence.container.description}` : ''}`;
 }
 
@@ -139,6 +141,7 @@ const nearSngStart = {
  * The profiles for Titus files and RNC files are not yet checked on real games. /slop
  */
 export const knownProfiles: readonly KnownProfile[] = [
+  // [COPY] [USER-FACING] /slop
   knownProfile('ead', 'EAD sequences (Nintendo EAD sound driver)', { format: eadFormat, finder: eadSequenceTable({ includeSoundEffects: true }) }),
   knownProfile('compact-midi', 'Compact MIDI (libultra)', { format: compactMidi, finder: scan() }),
   knownProfile('sng', 'SNG sequences', { format: sng, finder: scan() }),
@@ -204,12 +207,14 @@ export function findAllSongs(rom: Rom, onProfile?: (profile: KnownProfile) => vo
       const songs = found.value.filter((song) => !seen.has(profile.formatId, song.raw()));
       for (const song of songs) seen.add(profile.formatId, song.raw());
       if (songs.length === 0) continue;
+      // [COPY] [USER-FACING] /slop
       warnings.push(...found.warnings.map((warning) => `${profile.description}: ${warning}`));
       results.push({ profile, songs });
     }
   };
   run(knownProfiles.filter((profile) => !profile.slow));
   if (results.length === 0) run(knownProfiles.filter((profile) => profile.slow));
+  // [COPY] [USER-FACING] /slop
   return results.length > 0 ? success(results, warnings) : failure('No known format found songs in this ROM.', warnings);
 }
 

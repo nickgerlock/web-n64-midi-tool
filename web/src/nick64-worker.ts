@@ -40,6 +40,7 @@ const handlers: Handlers = {
 
   exportSong({ index, kind, options }) {
     const song = songAt(index);
+    // [COPY] [USER-FACING] /slop
     const base = fileName(`${romName} - ${song.name}`);
     if (kind === 'raw') {
       const parts = song.raw();
@@ -47,6 +48,7 @@ const handlers: Handlers = {
       parts.forEach((bytes, part) => {
         if (bytes) files.push({ name: parts.length > 1 ? `${base} (part ${part + 1}).bin` : `${base}.bin`, data: bytes.slice() });
       });
+      // [COPY] [USER-FACING] /slop
       const messages = parts.some((bytes) => !bytes) ? 'The length of a sequence is not known, so it has no raw file.' : '';
       return { files, messages };
     }
@@ -55,12 +57,14 @@ const handlers: Handlers = {
     const exported = exportMidi(decoded.value, options);
     const messages = [...decoded.warnings, ...exported.warnings];
     if (!exported.ok) throw new Error([...messages, exported.error].join('\n'));
+    // [COPY] [USER-FACING] /slop
     return { files: [{ name: `${base}.mid`, data: exported.value.midi.slice() }], messages: messages.join('\n') };
   },
 };
 
 function songAt(index: number): KnownSong {
   const song = songs[index];
+  // [COPY] [USER-FACING] /slop
   if (!song) throw new Error(`There is no song ${index}. Load the ROM again.`);
   return song;
 }

@@ -48,6 +48,7 @@ const HEADER_SIZE = 0x40;
  */
 export function loadRom(file: Uint8Array): Rom {
   if (file.length < HEADER_SIZE) {
+    // [COPY] [USER-FACING] /slop
     throw new Error(`This file is not an N64 ROM: it has only ${file.length} bytes`);
   }
   const originalOrder = findByteOrder(file);
@@ -65,6 +66,7 @@ function findByteOrder(file: Uint8Array): RomByteOrder {
   if (file[1] === 0x80) return 'v64';
   if (file[3] === 0x80) return 'n64';
   const start = [...file.subarray(0, 4)].map((byte) => byte.toString(16).padStart(2, '0')).join(' ');
+  // [COPY] [USER-FACING] /slop
   throw new Error(`This file is not an N64 ROM: it starts with ${start}, not with a known ROM header`);
 }
 
@@ -74,6 +76,7 @@ function toBigEndian(file: Uint8Array, order: RomByteOrder): Uint8Array {
 
   const groupSize = order === 'v64' ? 2 : 4;
   if (file.length % groupSize !== 0) {
+    // [COPY] [USER-FACING] /slop
     throw new Error(`This ${order} ROM has ${hex(file.length)} bytes, which is not a multiple of ${groupSize}`);
   }
 

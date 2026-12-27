@@ -267,13 +267,16 @@ interface BendEvent {
 
 function decode(bytes: Uint8Array): Result<Sequence> {
   const layout = readLayout(bytes);
+  // [COPY] [USER-FACING] /slop
   if (!layout) return failure('The data does not start with a valid Konami sequence header.');
   const warnings = new WarningList();
   const read: TrackWithLoop<TrackEvent>[] = [];
   const names: string[] = [];
   for (const [index, offset] of layout.trackOffsets.entries()) {
+    // [COPY] [USER-FACING] /slop
     const name = `Track ${index + 1}`;
     const played = playTrack(new ByteReader(bytes), offset, layout.dcSize, name, warnings);
+    // [COPY] [USER-FACING] /slop
     if (!played.ok) return failure(`${name}: ${played.error}`, warnings.list());
     const { melodic, drums, loop } = played.value;
     read.push({ events: melodic, ...(loop && { loop }) }, { events: drums, ...(loop && { loop }) });
@@ -292,15 +295,68 @@ function decode(bytes: Uint8Array): Result<Sequence> {
     tracks.push({ name: names[index]!, ...(percussion && { percussion }), ...(pitchBendRange !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange }), events: bent });
   }
   // Each voice of the driver has its own tempo. MIDI has one tempo, so the sequence uses the tempo of the first voice /slop
-  // that sets a tempo. /slop
+  // that sets a tempo. A warning tells about each track that moves away from that tempo by more than MAX_TEMPO_DRIFT. /slop
+  // Many tracks change the tempo 1 or 2 ticks before or after the first track, and that is not audible. /slop
   const withTempo = tempoMaps.filter((map) => map.tempo.length > 0);
   const tempo = withTempo[0]?.tempo ?? [];
-  const different = withTempo.filter((map) => JSON.stringify(map.tempo) !== JSON.stringify(tempo)).map((map) => map.name);
-  if (different.length > 0) {
-    warnings.add(`${different.join(', ')}: the tempo changes are not the same as in ${withTempo[0]!.name}. The sequence uses the tempo of ${withTempo[0]!.name}.`);
+  const end = Math.max(0, ...combined.events.flat().map((event) => event.tick + (event.type === 'note' ? event.length : 0)));
+  for (const map of withTempo.slice(1)) {
+    const drift = tempoDrift(tempo, map.tempo, end);
+    if (drift > MAX_TEMPO_DRIFT) {
+      // [COPY] [USER-FACING] /slop
+      warnings.add(
+        `${map.name}: the tempo changes are not the same as in ${withTempo[0]!.name}, and the notes of the two tracks move apart by up to ${drift.toFixed(2)} seconds. The sequence uses the tempo of ${withTempo[0]!.name}.`,
+      );
+    }
   }
 
   return success({ ticksPerBeat: TICKS_PER_BEAT, tempo, tracks, ...(combined.loop && { loop: combined.loop }) }, warnings.list());
+}
+
+/** The largest time, in seconds, that a track can move away from the tempo of the sequence with no warning. /slop */
+const MAX_TEMPO_DRIFT = 0.05;
+
+/**
+ * The largest difference, in seconds, between the times of a tick with two tempo maps, from tick 0 to `end`. /slop
+ * Between two tempo changes, the difference changes in one direction, so it is sufficient to compare the ticks of /slop
+ * the changes. /slop
+ */
+function tempoDrift(a: TempoChange[], b: TempoChange[], end: number): number {
+  const ticks = new Set([end]);
+  for (const change of [...a, ...b]) {
+    if (change.tick > end) continue;
+    ticks.add(change.tick);
+    if (change.rampLength) ticks.add(Math.min(change.tick + change.rampLength, end));
+  }
+  return Math.max(...[...ticks].map((tick) => Math.abs(secondsAt(a, tick) - secondsAt(b, tick))));
+}
+
+/**
+ * The time of a tick in seconds. A ramp changes the beats per minute linearly to the new value, and the next change /slop
+ * stops it, as in the MIDI writer. Before the first change, the tempo is 120 beats per minute, as in MIDI. /slop
+ */
+function secondsAt(tempo: TempoChange[], tick: number): number {
+  const secondsPerTick = (beatsPerMinute: number) => 60 / beatsPerMinute / TICKS_PER_BEAT;
+  let seconds = 0;
+  let at = 0;
+  let beatsPerMinute = 120;
+  for (const [index, change] of tempo.entries()) {
+    if (change.tick >= tick) break;
+    seconds += (change.tick - at) * secondsPerTick(beatsPerMinute);
+    const next = Math.min(tempo[index + 1]?.tick ?? Infinity, tick);
+    const rampEnd = Math.min(change.tick + (change.rampLength ?? 0), next);
+    if (rampEnd > change.tick) {
+      // The time of a linear ramp of the beats per minute, from `beatsPerMinute` at its start. /slop
+      const slope = (change.beatsPerMinute - beatsPerMinute) / change.rampLength!;
+      const to = beatsPerMinute + slope * (rampEnd - change.tick);
+      seconds += slope === 0 ? (rampEnd - change.tick) * secondsPerTick(to) : (60 / TICKS_PER_BEAT) * (Math.log(to / beatsPerMinute) / slope);
+      beatsPerMinute = rampEnd === change.tick + change.rampLength! ? change.beatsPerMinute : to;
+    } else {
+      beatsPerMinute = change.beatsPerMinute;
+    }
+    at = rampEnd;
+  }
+  return seconds + (tick - at) * secondsPerTick(beatsPerMinute);
 }
 
 /** The tempo changes of a track, without changes that do not change the tempo. /slop */
@@ -488,8 +544,10 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
   /** Handles a jump that repeats forever. Gives the result of the track when it is complete. /slop */
   const jumpForever = (target: number, loopStart: number): Result<PlayedTrack> | undefined => {
     if (!repeat) repeat = { target, passes: [loopStart] };
+    // [COPY] [USER-FACING] /slop
     else if (repeat.target !== target) return failure(`it has two loops that repeat forever, at ${hex(repeat.target)} and ${hex(target)}`);
     const passes = repeat.passes;
+    // [COPY] [USER-FACING] /slop
     if (tick <= passes.at(-1)!) return failure('it has a loop that takes no time');
     passes.push(tick);
     const count = passes.length - 1;
@@ -497,6 +555,7 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
       const [a, b, c] = passes.slice(-3) as [number, number, number];
       if (sameRegion(melodic, a, b, c) && sameRegion(drums, a, b, c)) return finish({ start: a, end: b });
       if (count >= MAX_PASSES) {
+        // [COPY] [USER-FACING] /slop
         warnings.add(`${name}: its loop does not repeat the same music after ${MAX_PASSES} passes. The MIDI file repeats pass ${MAX_PASSES}.`);
         return finish({ start: b, end: c });
       }
@@ -506,6 +565,7 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
   };
 
   for (let commands = 0; ; commands++) {
+    // [COPY] [USER-FACING] /slop
     if (commands >= MAX_COMMANDS) return failure(`it runs more than ${MAX_COMMANDS} commands without an end`);
     const command = cursor.u8();
     if (command < 0xd0) {
@@ -518,8 +578,10 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
         gate = byte;
         byte = cursor.u8();
       }
+      // [COPY] [USER-FACING] /slop
       if (duration === undefined) return failure(`the note at ${hex(cursor.offset - 1)} has no duration`);
       if (gate === undefined) {
+        // [COPY] [USER-FACING] /slop
         warnings.add(`${name}: the first note has no gate. The note does not stop until the next note (gate 0).`);
         gate = 0;
       }
@@ -528,6 +590,7 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
       const length = gate === 0 ? duration : soundLength(duration, gate);
       if (drum) {
         stopTied();
+        // [COPY] [USER-FACING] /slop
         if (noteByte < FIRST_DRUM_NOTE) return failure(`the drum at ${hex(cursor.offset - 1)} has the number ${hex(noteByte)}, which is not a drum`);
         if (velocity > 0) drums.push({ type: 'note', tick, length, key: Math.min(noteByte - FIRST_DRUM_NOTE + DRUM_KEY_BASE, 0x7f), velocity });
         lastPitch = undefined;
@@ -538,6 +601,7 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
       let key = noteByte + coarseTune;
       if (key < 0 || key > 0x7f) {
         const octaves = key < 0 ? Math.ceil(-key / 12) : -Math.ceil((key - 0x7f) / 12);
+        // [COPY] [USER-FACING] /slop
         warnings.add(`${name}: a note has the key ${key}, which is not a MIDI key. It moves ${Math.abs(octaves)} octaves ${octaves > 0 ? 'up' : 'down'}.`);
         key += octaves * 12;
       }
@@ -590,6 +654,7 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
     switch (command) {
       case 0xd0: {
         const beatsPerMinute = cursor.u8();
+        // [COPY] [USER-FACING] /slop
         if (beatsPerMinute === 0) warnings.add(`${name}: it sets the tempo 0, which stops the track in the game. The tempo does not change.`);
         else melodic.push({ type: 'tempo', tick, beatsPerMinute });
         break;
@@ -666,6 +731,7 @@ function playTrack(data: ByteReader, offset: number, dcSize: number, name: strin
         const pitchStep = cursor.s8();
         const loop = loops[command === 0xe8 ? 0 : 1];
         if (!loop) {
+          // [COPY] [USER-FACING] /slop
           warnings.add(`${name}: it has a loop end (${hex(command)}) without a loop start. The loop end does nothing.`);
           break;
         }

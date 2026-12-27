@@ -94,6 +94,11 @@ test('warns when tracks must share channels', () => {
   assert.match(warnings[0]!, /16 tracks need a channel, but MIDI has only 15/);
 });
 
+test('warns when percussion tracks share channel 10', () => {
+  const { warnings } = expectSuccess(writeMidi(sequence([track([], { percussion: true }), track([], { percussion: true })])));
+  assert.deepEqual(warnings, ['2 percussion tracks share channel 10, so they can change the controls of each other.']);
+});
+
 test('stops a note before the next note on the same key starts at the same tick', () => {
   const midi = readMidi(expectSuccess(writeMidi(sequence([track([note(0, 480), note(480, 480)])]))).value);
   assert.deepEqual(

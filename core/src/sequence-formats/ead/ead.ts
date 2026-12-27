@@ -59,6 +59,7 @@ export function eadVersionName(version: EadVersion): string {
 export const eadFormat: ProgramSequenceFormat<EadParams> = {
   id: 'ead',
   load(data, params) {
+    // [COPY] [USER-FACING] /slop
     if (data.length === 0) return failure('The sequence has no data.');
     const commands = COMMAND_SETS[params.version ?? 'superMario64'];
     const program: SequenceProgram = {
@@ -76,6 +77,7 @@ function inputsOf(commands: EadCommandSet): SequenceInput[] {
   const byte = (id: string, name: string): SequenceInput => ({ id, name, defaultValue: -1, minimum: -128, maximum: 127 });
   switch (commands.inputs) {
     case 'variationOnOff':
+      // [COPY] [USER-FACING] /slop
       return [{ id: VARIATION_INPUT, name: 'Variation (the game selects it when the sequence starts)', defaultValue: 0, minimum: 0, maximum: 1 }];
     case 'variationByte':
       return [byte(VARIATION_INPUT, 'Variation value (the game can set it before or while the sequence plays)')];

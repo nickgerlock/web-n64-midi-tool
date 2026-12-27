@@ -90,6 +90,7 @@ export function renderProgram(program: SequenceProgram, options: ProgramRenderOp
     }
     const played = playback.step();
     for (const warning of played.warnings ?? []) if (!warnings.includes(warning)) warnings.push(warning);
+    // [COPY] [USER-FACING] /slop
     if (played.error !== undefined) return failure(`Tick ${tick}: ${played.error}`, warnings);
     const events = played.stateKey !== undefined && !loop ? tickEvents(played.events, sounding) : [];
 
@@ -103,6 +104,7 @@ export function renderProgram(program: SequenceProgram, options: ProgramRenderOp
       const trackOf = (id: string): Track | undefined => tracks[trackIndex.get(id) ?? -1];
       switch (event.type) {
         case 'trackStart': {
+          // [COPY] [USER-FACING] /slop
           if (trackIndex.has(event.track)) return failure(`Tick ${tick}: the track "${event.track}" started two times.`, warnings);
           const { type: _type, track: id, ...description } = event;
           trackIndex.set(id, tracks.length);
@@ -116,6 +118,7 @@ export function renderProgram(program: SequenceProgram, options: ProgramRenderOp
         }
         case 'noteOn': {
           const track = trackOf(event.track);
+          // [COPY] [USER-FACING] /slop
           if (!track) return failure(`Tick ${tick}: a note is on the track "${event.track}", which did not start.`, warnings);
           if (sounding.has(event.note)) return failure(`Tick ${tick}: the note id ${event.note} is already sounding.`, warnings);
           const { type: _type, track: _track, note: id, ...fields } = event;
@@ -129,6 +132,7 @@ export function renderProgram(program: SequenceProgram, options: ProgramRenderOp
           break;
         case 'trackEvent': {
           const track = trackOf(event.track);
+          // [COPY] [USER-FACING] /slop
           if (!track) return failure(`Tick ${tick}: an event is on the track "${event.track}", which did not start.`, warnings);
           track.events.push({ ...event.event, tick });
           break;
@@ -158,6 +162,7 @@ export function renderProgram(program: SequenceProgram, options: ProgramRenderOp
   }
 
   if (tick >= maxTicks && !loop) {
+    // [COPY] [USER-FACING] /slop
     warnings.push(`The playback did not stop or repeat in ${maxTicks} ticks, so the render stopped there.`);
   }
   for (const id of [...sounding.keys()]) closeNote(id, tick);

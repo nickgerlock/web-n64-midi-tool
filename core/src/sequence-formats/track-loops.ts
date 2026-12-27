@@ -35,6 +35,7 @@ export function combineTrackLoops<T extends { tick: number }>(
 
     const length = own.end - own.start;
     if (own.start > loop.start || (loop.end - loop.start) % length !== 0) {
+      // [COPY] [USER-FACING] /slop
       warnings.add(
         `${names[index]}: its loop (ticks ${own.start} to ${own.end}) does not fit evenly in the loop of the sequence (ticks ${loop.start} to ${loop.end}). ` +
           'When the sequence loop repeats, this track can sound different from the game.',

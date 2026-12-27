@@ -47,11 +47,13 @@ function decode(data: Uint8Array, needsEndMarker: boolean): Result<Decompressed>
   while (read < data.length) {
     const flags = data[read++]!;
     for (let bit = 0; bit < 8 && read < data.length; bit++) {
+      // [COPY] [USER-FACING] /slop
       if (output.length > MAX_DECOMPRESSED_LENGTH) return failure(`The Williams LZSS data gives more than ${MAX_DECOMPRESSED_LENGTH} bytes.`);
       if (flags & (1 << bit)) {
         write(data[read++]!);
         continue;
       }
+      // [COPY] [USER-FACING] /slop
       if (read + 2 > data.length) return failure(`The Williams LZSS data stops inside a copy, at byte ${read}.`);
       const first = data[read++]!;
       const second = data[read++]!;
@@ -64,6 +66,7 @@ function decode(data: Uint8Array, needsEndMarker: boolean): Result<Decompressed>
       }
     }
   }
+  // [COPY] [USER-FACING] /slop
   if (needsEndMarker) return failure('The Williams LZSS data has no end marker.');
   return success({ bytes: Uint8Array.from(output), compressedLength: read });
 }

@@ -149,6 +149,7 @@ type TrackEvent = SequenceEvent | ({ type: 'tempo' } & TempoChange);
 function decode(data: ByteReader, layout: HeaderLayout): Result<Decoded> {
   const warnings = new WarningList();
   const header = readHeader(data, 0, layout);
+  // [COPY] [USER-FACING] /slop
   if (!header) return failure('The data is too short for a compact MIDI header');
 
   const read: TrackWithLoop<TrackEvent>[] = [];
@@ -159,6 +160,7 @@ function decode(data: ByteReader, layout: HeaderLayout): Result<Decoded> {
     for (const [index, offset] of header.trackOffsets.entries()) {
       if (offset === 0) continue;
       const track = readTrack(data, offset, index, warnings);
+      // [COPY] [USER-FACING] /slop
       if (!track.ok) return failure(`Track ${index + 1}: ${track.error}`, warnings.list());
       read.push(track.value);
       names.push(`Track ${index + 1}`);
@@ -168,6 +170,7 @@ function decode(data: ByteReader, layout: HeaderLayout): Result<Decoded> {
     if (error instanceof RangeError) return failure(error.message, warnings.list());
     throw error;
   }
+  // [COPY] [USER-FACING] /slop
   if (read.length === 0) return failure('The header has no tracks', warnings.list());
 
   const combined = combineTrackLoops(read, names, warnings);
@@ -215,6 +218,7 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
     const first = input.byte();
     const isRunning = first < 0x80;
     if (!isRunning) status = first;
+    // [COPY] [USER-FACING] /slop
     if (status === 0) return failure(`the data byte ${hex(first)} at ${hex(input.position - 1)} has no status`);
     const firstData = () => (isRunning ? first : input.byte());
     const kind = status & 0xf0;
@@ -234,6 +238,7 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
         events.push(
           control
             ? { type: 'control', tick, control, value }
+            // [COPY] [USER-FACING] /slop
             : { type: 'formatSpecific', tick, format: compactMidi.id, command: 0xb0, name: `Controller ${controller}`, data: Uint8Array.of(controller, value) },
         );
         break;
@@ -251,16 +256,20 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
       case 0xa0:
       case 0xd0: {
         const bytes = kind === 0xd0 ? [firstData()] : [firstData(), input.byte()];
+        // [COPY] [USER-FACING] /slop
         const name = { 0x80: 'Note off', 0xa0: 'Key pressure', 0xd0: 'Channel pressure' }[kind];
         events.push({ type: 'formatSpecific', tick, format: compactMidi.id, command: kind, name, data: Uint8Array.from(bytes) });
+        // [COPY] [USER-FACING] /slop
         warnings.add(`Track ${index + 1}: it has "${name}" events, which compact MIDI does not usually use. The sequence keeps them, but does not play them.`);
         break;
       }
       case 0xf0: {
+        // [COPY] [USER-FACING] /slop
         if (status !== 0xff) return failure(`the status ${hex(status)} at ${hex(input.position - 1)} is not used in compact MIDI`);
         const type = firstData();
         if (type === 0x51) {
           const microseconds = (input.byte() << 16) | (input.byte() << 8) | input.byte();
+          // [COPY] [USER-FACING] /slop
           if (microseconds === 0) return failure(`a tempo at ${hex(input.position - 3)} is 0`);
           events.push({ type: 'tempo', tick, beatsPerMinute: 60_000_000 / microseconds });
         } else if (type === 0x2e) {
@@ -277,6 +286,7 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
           const left = timesLeft.get(key) ?? counter;
           if (left === FOREVER) {
             if (start < tick) loop ??= { start, end: tick };
+            // [COPY] [USER-FACING] /slop
             else warnings.add(`Track ${index + 1}: it has a loop with no length at tick ${tick}. The track does not loop there.`);
           } else if (left > 0 && input.jumpBack(back)) {
             timesLeft.set(key, left - 1);
@@ -286,10 +296,12 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
           }
         } else if (type === 0x2f) {
           if (channels.size > 1) {
+            // [COPY] [USER-FACING] /slop
             warnings.add(`Track ${index + 1}: it uses ${channels.size} MIDI channels. The sequence plays them all on one track.`);
           }
           return success({ events, ...(loop && { loop }), end: input.furthest });
         } else {
+          // [COPY] [USER-FACING] /slop
           events.push({ type: 'formatSpecific', tick, format: compactMidi.id, command: 0xff, name: `Meta event ${hex(type)}`, data: Uint8Array.of(type) });
           warnings.add(`Track ${index + 1}: it has the meta event ${hex(type)}, which is not known. The sequence keeps it, but does not play it.`);
         }
@@ -297,6 +309,7 @@ function readTrack(data: ByteReader, offset: number, index: number, warnings: Wa
       }
     }
   }
+  // [COPY] [USER-FACING] /slop
   return failure(`it has more than ${MAX_EVENTS_PER_TRACK} events`);
 }
 
@@ -361,6 +374,7 @@ class TrackInput {
     const distance = (this.#read() << 8) | this.#read();
     const count = this.#read();
     if (count === 0 || distance > marker) {
+      // [COPY] [USER-FACING] /slop
       throw new RangeError(`The repeat at ${hex(marker)} is not valid`);
     }
     this.#repeat = { position: marker - distance, left: count };
@@ -375,6 +389,7 @@ class TrackInput {
       value = (value << 7) | (byte & 0x7f);
       if (!(byte & 0x80)) return value;
     }
+    // [COPY] [USER-FACING] /slop
     throw new RangeError(`The variable-length number before ${hex(this.#position)} has more than 4 bytes`);
   }
 
@@ -396,6 +411,7 @@ class TrackInput {
    */
   jumpBack(distance: number): boolean {
     if (this.#repeat) return false;
+    // [COPY] [USER-FACING] /slop
     if (distance > this.#position) throw new RangeError(`The loop at ${hex(this.#position)} goes back before the data`);
     this.#position -= distance;
     return true;

@@ -59,6 +59,7 @@ export function writeMidi(sequence: Sequence): Result<Uint8Array> {
   const warnings = new WarningList();
   const divisor = Math.ceil(ticksPerBeat / MAX_TICKS_PER_BEAT);
   if (divisor > 1) {
+    // [COPY] [USER-FACING] /slop
     warnings.add(`MIDI allows at most ${MAX_TICKS_PER_BEAT} ticks per beat, so the writer divided all times by ${divisor}.`);
   }
   const context: WriteContext = {
@@ -85,7 +86,7 @@ export function writeMidi(sequence: Sequence): Result<Uint8Array> {
 }
 
 /**
- * Gives each track a MIDI channel. Percussion tracks use channel 10 (number 9). /slop
+ * Gives each track a MIDI channel. Percussion tracks use channel 10 (number 9), so they all share it. /slop
  * The other tracks use the other 15 channels in sequence. If there are more than 15, they share channels. /slop
  */
 function assignChannels(tracks: Track[], warnings: WarningList): number[] {
@@ -95,10 +96,16 @@ function assignChannels(tracks: Track[], warnings: WarningList): number[] {
     track.percussion ? PERCUSSION_CHANNEL : melodicChannels[melodicCount++ % melodicChannels.length]!,
   );
   if (melodicCount > melodicChannels.length) {
+    // [COPY] [USER-FACING] /slop
     warnings.add(
       `${melodicCount} tracks need a channel, but MIDI has only ${melodicChannels.length} channels for instruments ` +
         `(channel 10 is for drums). Some tracks share a channel, so they can change the instruments and controls of each other.`,
     );
+  }
+  const percussionCount = tracks.length - melodicCount;
+  if (percussionCount > 1) {
+    // [COPY] [USER-FACING] /slop
+    warnings.add(`${percussionCount} percussion tracks share channel 10, so they can change the controls of each other.`);
   }
   return channels;
 }
@@ -111,6 +118,7 @@ function conductorEvents(sequence: Sequence, context: WriteContext): EventList {
 
   tempo.forEach((change, index) => {
     if (!(change.beatsPerMinute > 0)) {
+      // [COPY] [USER-FACING] /slop
       context.warnings.add(`A tempo of ${change.beatsPerMinute} beats per minute is not possible, so the writer left it out.`);
       return;
     }
@@ -131,9 +139,11 @@ function conductorEvents(sequence: Sequence, context: WriteContext): EventList {
 
 function trackEvents(track: Track, index: number, channel: number, context: WriteContext): EventList {
   const events = new EventList(context);
+  // [COPY] [USER-FACING] /slop
   const warn = (message: string) => context.warnings.add(`Track ${index + 1}: ${message}`);
   const clamp = (value: number, min: number, max: number, what: string) => {
     const result = Math.min(max, Math.max(min, Math.round(value)));
+    // [COPY] [USER-FACING] /slop
     if (result !== value) warn(`some ${what} values were not integers from ${min} to ${max}, so the writer changed them to the nearest valid value.`);
     return result;
   };
@@ -170,6 +180,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
       }
       case 'pitchBend': {
         const to = Math.min(1, Math.max(-1, event.amount));
+        // [COPY] [USER-FACING] /slop
         if (to !== event.amount) warn('some pitch bend amounts were not from -1 to 1, so the writer changed them to the nearest valid value.');
         for (const point of rampPoints(event.tick, event.rampLength, cutoff, bend, to, context.rampStep, (v) => v)) {
           bendPoints.push({ tick: point.tick, semitones: point.value * bendRange });
@@ -179,6 +190,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
       }
       case 'instrument': {
         if (!Number.isInteger(event.program) || event.program < 0) {
+          // [COPY] [USER-FACING] /slop
           warn(`instrument ${event.program} is not a valid instrument number, so the writer left it out.`);
           break;
         }
@@ -197,6 +209,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
         const volume = writeNoteOverride(event, 'volume', current, events, channel, clamp, restores, end);
         const stillSounding = sounding.filter((note) => note.end > event.tick);
         if (stillSounding.some((note) => note.pan !== pan || note.volume !== volume)) {
+          // [COPY] [USER-FACING] /slop
           warn('some notes with a different pan or volume play at the same time. MIDI cannot do this on one channel, so they use the same pan and volume.');
         }
         sounding.splice(0, sounding.length, ...stillSounding, { end, pan, volume });
@@ -271,6 +284,7 @@ function writePitchBends(
   const needed = Math.ceil(Math.max(0, ...totals.map((point) => Math.abs(point.semitones))) - 1e-9);
   let range = Math.max(trackRange, needed);
   if (range > 127) {
+    // [COPY] [USER-FACING] /slop
     warn('some glides are larger than 127 semitones, so the writer made them smaller.');
     range = 127;
   }
@@ -319,8 +333,10 @@ function findNoteEnds(events: SequenceEvent[], warn: (message: string) => void):
   for (const event of events) {
     if (event.type !== 'note') continue;
     if (!Number.isInteger(event.key) || event.key < 0 || event.key > 127) {
+      // [COPY] [USER-FACING] /slop
       warn(`some notes had keys that were not from 0 to 127, so the writer left them out.`);
     } else if (!(event.length > 0)) {
+      // [COPY] [USER-FACING] /slop
       warn(`some notes had no length, so the writer left them out.`);
     } else {
       byKey.set(event.key, [...(byKey.get(event.key) ?? []), event]);
@@ -334,9 +350,11 @@ function findNoteEnds(events: SequenceEvent[], warn: (message: string) => void):
       let end = note.tick + note.length;
       if (next && next.tick < end) {
         end = next.tick;
+        // [COPY] [USER-FACING] /slop
         warn('some notes overlapped a later note on the same key, so the writer stopped them early.');
       }
       if (end > note.tick) ends.set(note, end);
+      // [COPY] [USER-FACING] /slop
       else warn('some notes started at the same tick as another note on the same key, so the writer left them out.');
     });
   }

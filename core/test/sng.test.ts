@@ -184,30 +184,48 @@ test('makes volume and pitch bend streams into events where the value changes', 
   ]);
 });
 
-test('plays drum notes with the instrument, key and pan of their drum table entry', () => {
+test('puts drum notes on a percussion track, with a key for each entry of the drum table', () => {
   const data = binarySng({
     instruments: [40, 41, 42],
     master: [0x85, 0x64, 0x80],
     drums: [0, 0x01, 0, 0, 0x20, 0x24, 0, 0x02, 0, 0, 0xc0, 0x26],
-    tracks: [[0x81, 0x00, 0x30, 0x64, 0x10, 0x9e, 0x00, 0x00, 0x64, 0x10, 0x01, 0x64, 0x10, 0x9f, 0x30, 0x64, 0x10, 0x80]],
+    tracks: [[0x81, 0x00, 0xa6, 0x50, 0x30, 0x64, 0x10, 0x9e, 0x00, 0x00, 0x64, 0x10, 0x01, 0x64, 0x10, 0x9f, 0x30, 0x64, 0x10, 0x80]],
   });
   // This song has no rests. Without the parameter, the parser would find that 0x00 is the rest note. /slop
-  const { value: sequence } = expectSuccess(sng.parse(data, { restNote: 0x60 }));
+  const { value: sequence, warnings } = expectSuccess(sng.parse(data, { restNote: 0x60 }));
+  assert.deepEqual(warnings, []);
   assert.deepEqual(sequence.tempo, [{ tick: 0, beatsPerMinute: 100 }]);
+  // The volume (0xA6) applies to the channel, so it is also on the percussion track. The pan of each drum is from its /slop
+  // entry. The instrument, the key and the envelope of the entry are for the drum kit. /slop
   assert.deepEqual(sequence.tracks, [
     {
       events: [
+        { type: 'control', tick: 0, control: 'volume', value: 0x50 },
         { type: 'instrument', tick: 0, program: 40 },
         { type: 'note', tick: 0, length: 16, key: 60, velocity: 100 },
-        { type: 'instrument', tick: 16, program: 41 },
-        { type: 'note', tick: 16, length: 16, key: 48, velocity: 100, pan: 16 },
-        { type: 'instrument', tick: 32, program: 42 },
-        { type: 'note', tick: 32, length: 16, key: 50, velocity: 100, pan: 96 },
-        { type: 'instrument', tick: 48, program: 40 },
         { type: 'note', tick: 48, length: 16, key: 60, velocity: 100 },
       ],
     },
+    {
+      percussion: true,
+      events: [
+        { type: 'control', tick: 0, control: 'volume', value: 0x50 },
+        { type: 'note', tick: 16, length: 16, key: 36, velocity: 100, pan: 16 },
+        { type: 'note', tick: 32, length: 16, key: 37, velocity: 100, pan: 96 },
+      ],
+    },
   ]);
+});
+
+test('gives a track with only drum notes only a percussion track', () => {
+  const data = binarySng({
+    instruments: [40],
+    master: [0x85, 0x64, 0x80],
+    drums: [0, 0x00, 0, 0, 0x80, 0x24],
+    tracks: [[0x9e, 0x00, 0x00, 0x64, 0x10, 0x80]],
+  });
+  const { value: sequence } = expectSuccess(sng.parse(data, { restNote: 0x60 }));
+  assert.deepEqual(sequence.tracks, [{ percussion: true, events: [{ type: 'note', tick: 0, length: 16, key: 36, velocity: 100, pan: 64 }] }]);
 });
 
 test('keeps other commands as format-specific events', () => {

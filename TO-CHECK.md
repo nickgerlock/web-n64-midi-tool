@@ -21,3 +21,20 @@ You decided to keep these songs (2026-12-26). Listen to them and make sure that 
 
 The player code of Hexen answers it: byte 0 is a rest. If you listen, compare the "byte 0 is a rest" files with the /slop
 music of the game: they are now what Nick64 gives. /slop
+
+## Konami songs where the tracks have different tempos /slop
+
+Each track of the Konami driver has its own tempo. MIDI has one tempo, so Nick64 uses the tempo of the first track that /slop
+sets a tempo, and warns about each track that moves away from it by more than 0.05 seconds (93 of 928 songs). /slop
+Listen to these songs in the game and in the MIDI files, and decide what Nick64 must do with the other tempos. /slop
+
+- Goemon's Great Adventure, song at 0x56D9A0: Track 9 is at 35 beats per minute, and Track 1 is at 112. /slop
+- Goemon's Great Adventure, song at 0x547450: Track 1 slows to 40 beats per minute, and Track 3 stays at 130. /slop
+- International Superstar Soccer '98, songs at 0x9AD0D0 and 0x9AD3F0: one track slows to about a third of its tempo, /slop
+  and the other tracks do not. N64MidiTool cannot read this game. /slop
+- International Track & Field 2000, song at 0x47ADA0: the tempo changes are the same at the start and different later. /slop
+- Hybrid Heaven, song at 0x54130, and Goemon's Great Adventure, songs at 0x547B40 and 0x5483A0: the tracks move apart /slop
+  by more than 2 minutes, after the loops are written out. /slop
+
+The files from 2026-12-26 are in the scratchpad of that session (temporary): N64MidiTool, Nick64 with the tempo of /slop
+Track 1, and a test version where each track keeps its own tempo. /slop

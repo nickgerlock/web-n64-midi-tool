@@ -29,6 +29,7 @@ export const yay0 = {
   },
   decompress(data) {
     const header = readHeader(data, 0);
+    // [COPY] [USER-FACING] /slop
     if (!header) return failure('The data does not start with a valid Yay0 header.');
     const { decompressedLength: length, pairs: pairsStart, literals: literalsStart } = header;
     const output = new Uint8Array(length);
@@ -64,6 +65,7 @@ export const yay0 = {
       } else {
         count += 2;
       }
+      // [COPY] [USER-FACING] /slop
       if (distance > written) return failure(`The Yay0 data copies from before the start of the output, at output byte ${written}.`);
       // The copy goes byte by byte, because the source and the target can overlap. /slop
       for (let copied = 0; copied < count && written < length; copied++, written++) output[written] = output[written - distance]!;

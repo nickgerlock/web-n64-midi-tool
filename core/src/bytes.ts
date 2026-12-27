@@ -78,6 +78,7 @@ export class ByteReader {
   /** Throws a RangeError if the `size` bytes that start at `at` are not all in the data. /slop */
   #check(at: number, size: number): void {
     if (!Number.isInteger(at) || !Number.isInteger(size) || at < 0 || size < 0 || at + size > this.bytes.length) {
+      // [COPY] [USER-FACING] /slop
       throw new RangeError(
         `Cannot read ${size} byte(s) at ${hex(at)}: the data is ${hex(this.bytes.length)} bytes long`,
       );
@@ -169,6 +170,7 @@ export class Cursor {
    */
   seek(to: number): void {
     if (!Number.isInteger(to) || to < 0 || to > this.reader.length) {
+      // [COPY] [USER-FACING] /slop
       throw new RangeError(`Cannot move to ${hex(to)}: the data is ${hex(this.reader.length)} bytes long`);
     }
     this.#offset = to;

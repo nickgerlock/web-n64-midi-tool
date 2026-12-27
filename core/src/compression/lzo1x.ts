@@ -52,6 +52,7 @@ function decompressLzo1x(data: Uint8Array): Result<Decompressed> {
     const output = new Uint8Array(Math.min(length, MAX_DECOMPRESSED_LENGTH));
     const { written, read, stop } = decodeLzo1x(data, 0, output);
     if (stop === 'stopInstruction') return success({ bytes: output.slice(0, written), compressedLength: read });
+    // [COPY] [USER-FACING] /slop
     if (stop === 'truncated') return failure(`The LZO1X data stops after ${read} bytes, before its stop instruction.`);
     if (stop === 'distanceTooLarge') return failure(`The LZO1X data copies from before the start of the output, at output byte ${written}.`);
     if (output.length === MAX_DECOMPRESSED_LENGTH) return failure(`The LZO1X output is larger than ${MAX_DECOMPRESSED_LENGTH} bytes.`);

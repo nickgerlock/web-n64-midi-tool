@@ -44,6 +44,7 @@ function joinSequences(sequences: Sequence[], warnings: WarningList): Sequence {
     const isLast = index === sequences.length - 1;
 
     if (sequence.loop && !isLast) {
+      // [COPY] [USER-FACING] /slop
       warnings.add(`Sequence ${index + 1} has a loop, but it is not the last sequence, so the renderer ignored the loop.`);
     }
     if (sequence.loop && isLast) {
@@ -60,10 +61,12 @@ function joinSequences(sequences: Sequence[], warnings: WarningList): Sequence {
     sequence.tracks.forEach((track, trackIndex) => {
       const target = (tracks[trackIndex] ??= { ...withoutEvents(track), events: [] });
       if (track.name !== undefined && target.name !== undefined && track.name !== target.name) {
+        // [COPY] [USER-FACING] /slop
         warnings.add(`Track ${trackIndex + 1} has the name "${target.name}" in one sequence and "${track.name}" in another.`);
       }
       if (target.name === undefined && track.name !== undefined) target.name = track.name;
       if ((track.percussion ?? false) !== (target.percussion ?? false)) {
+        // [COPY] [USER-FACING] /slop
         warnings.add(`Track ${trackIndex + 1} is a percussion track in some sequences but not in others.`);
       }
       const bendScale = (track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE) / (target.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE);

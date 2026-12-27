@@ -90,6 +90,7 @@ const sequence: Commands<EadPlayback> = {
   0xd5: skipU8(),
   0xd3: skipU8(),
   0xd0: skipU8(),
+  // [COPY] [USER-FACING] /slop
   0xd4: (player) => player.warn('The sequence mutes itself (D4). The playback does not mute.'),
   0xd2: (player) => {
     player.shortNoteVelocities = player.script.u16();
@@ -360,6 +361,7 @@ const layer: Commands<Layer> = {
 };
 
 export const superMario64Commands: EadCommandSet = {
+  // [COPY] [USER-FACING] /slop
   name: 'Super Mario 64',
   sequence,
   channel,

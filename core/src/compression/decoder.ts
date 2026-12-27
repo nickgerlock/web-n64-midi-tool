@@ -27,8 +27,10 @@ export function decompressWith(decode: DecodeFunction, data: Uint8Array, name: s
     const output = new Uint8Array(length);
     const end: DecodeEnd = { read: 0 };
     const written = decode(data, 0, output, end);
+    // [COPY] [USER-FACING] /slop
     if (end.error) return failure(`The ${name} data is not valid: ${end.error}`);
     if (written < length) return success({ bytes: output.slice(0, written), compressedLength: end.read });
+    // [COPY] [USER-FACING] /slop
     if (length === maxLength) return failure(`The ${name} output is larger than ${maxLength} bytes.`);
   }
 }

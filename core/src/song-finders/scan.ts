@@ -27,6 +27,7 @@ export function scan(options: ScanOptions = {}): SongFinder {
         const probed = format.probe(rom.reader, at);
         if (!probed) continue;
         const { length } = probed;
+        // [COPY] [USER-FACING] /slop
         songs.push({ name: `Song at ${hex(at)}`, sequences: [{ offset: at, ...(length !== undefined && { length }), params: undefined }] });
         if (length) at += Math.ceil(length / alignment) * alignment - alignment;
       }

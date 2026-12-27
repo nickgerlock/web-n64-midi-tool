@@ -37,9 +37,11 @@ export const gzip = {
     return {};
   },
   decompress(data) {
+    // [COPY] [USER-FACING] /slop
     if (data.length < FIXED_HEADER_SIZE || data[0] !== ID1 || data[1] !== ID2) return failure('The data does not start with a gzip header.');
     if (data[2] !== METHOD_DEFLATE) return failure(`The gzip header gives the compression method ${data[2]}. Only 8 (DEFLATE) is known.`);
     const flags = data[3]!;
+    // [COPY] [USER-FACING] /slop
     if (flags & RESERVED_FLAGS) return failure('The gzip header has reserved flags that are set.');
 
     let position = FIXED_HEADER_SIZE;
@@ -48,24 +50,30 @@ export const gzip = {
       position++;
     };
     if (flags & FLAGS.extra) {
+      // [COPY] [USER-FACING] /slop
       if (position + 2 > data.length) return failure('The gzip header stops in its extra field.');
       position += 2 + (data[position]! | (data[position + 1]! << 8));
     }
     if (flags & FLAGS.name) skipZeroTerminated();
     if (flags & FLAGS.comment) skipZeroTerminated();
     if (flags & FLAGS.headerCrc) position += 2;
+    // [COPY] [USER-FACING] /slop
     if (position > data.length) return failure('The gzip header is longer than the data.');
 
     const inflated = inflate(data.subarray(position));
+    // [COPY] [USER-FACING] /slop
     if (!inflated.ok) return failure(`The gzip data is not valid: ${inflated.error}`);
     const { bytes } = inflated.value;
     const trailer = position + inflated.value.compressedLength;
+    // [COPY] [USER-FACING] /slop
     if (trailer + TRAILER_SIZE > data.length) return failure('The gzip data stops before its trailer.');
     const expectedCrc = readU32LittleEndian(data, trailer);
     const expectedLength = readU32LittleEndian(data, trailer + 4);
+    // [COPY] [USER-FACING] /slop
     if (crc32(bytes) !== expectedCrc) return failure('The CRC-32 of the decompressed gzip data does not agree with the trailer.');
     // The trailer gives the length modulo 2^32. /slop
     if (bytes.length % 2 ** 32 !== expectedLength) {
+      // [COPY] [USER-FACING] /slop
       return failure(`The gzip trailer gives a length of ${expectedLength} bytes, but the data gives ${bytes.length} bytes.`);
     }
     return success({ bytes, compressedLength: trailer + TRAILER_SIZE });

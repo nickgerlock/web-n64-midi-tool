@@ -82,9 +82,11 @@ export function sequenceTable<P>(options: SequenceTableOptions<P>): SongFinder<P
         if (entry.aliasOf !== undefined || options.skip?.(entry)) continue;
         const end = entry.offset + (entry.length ?? 0);
         if (entry.offset < 0 || end > rom.bytes.length) {
+          // [COPY] [USER-FACING] /slop
           return failure(`Entry ${entry.index} of the ${describeTable(location)} is not in the ROM.`, warnings);
         }
         songs.push({
+          // [COPY] [USER-FACING] /slop
           name: `Sequence ${entry.index}`,
           ...(options.soundEffects?.(entry) && { soundEffects: true }),
           sequences: [{ offset: entry.offset, ...(entry.length !== undefined && { length: entry.length }), params: paramsFor.value(entry) }],
@@ -102,5 +104,6 @@ export function atAddress(table: number, layout: SequenceTableLayout, dataStart?
 
 /** For example "audioTable table at 0x102B40 in the Yaz0 file at 0xA62D40". /slop */
 export function describeTable(location: SequenceTableLocation): string {
+  // [COPY] [USER-FACING] /slop
   return `${location.layout.name} table at ${hex(location.table)}${location.container ? ` in ${location.container.description}` : ''}`;
 }

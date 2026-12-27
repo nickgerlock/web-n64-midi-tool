@@ -28,8 +28,10 @@ export const yaz0 = {
     return { decompressedLength };
   },
   decompress(data) {
+    // [COPY] [USER-FACING] /slop
     if (data.length < HEADER_SIZE || MAGIC.some((byte, index) => data[index] !== byte)) return failure('The data does not start with a Yaz0 header.');
     const length = ((data[4]! << 24) | (data[5]! << 16) | (data[6]! << 8) | data[7]!) >>> 0;
+    // [COPY] [USER-FACING] /slop
     if (length > MAX_DECOMPRESSED_LENGTH) return failure(`The Yaz0 header gives a decompressed length of ${length} bytes, which is too large.`);
     const output = new Uint8Array(length);
     let read = HEADER_SIZE;
@@ -61,6 +63,7 @@ export const yaz0 = {
       } else {
         count += 2;
       }
+      // [COPY] [USER-FACING] /slop
       if (distance > written) return failure(`The Yaz0 data copies from before the start of the output, at output byte ${written}.`);
       // The copy goes byte by byte, because the source and the target can overlap. /slop
       for (let copied = 0; copied < count && written < length; copied++, written++) output[written] = output[written - distance]!;

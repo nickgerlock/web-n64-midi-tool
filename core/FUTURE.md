@@ -74,6 +74,35 @@ A legato note continues the previous note of its track. When the grouping puts t
 a legato note can follow a note of the other layer. Super Mario 64 and Mario Kart 64 have no legato notes, so the /slop
 grouping does not handle this yet. /slop
 
+## Drum tracks and their channels /slop
+
+Drum notes go on percussion tracks, and a song gets more than one percussion track only where one MIDI channel cannot /slop
+play its drums (for example, two tracks with a different reverb). The MIDI writer puts all percussion tracks on /slop
+channel 10, so in a MIDI file they share one channel again, and a warning tells about it. A player that gives each /slop
+track its own channel (for example, a future Nick64 player) plays them correctly. Possible change: put the extra /slop
+percussion tracks on other channels with a drum kit selected, which a SoundFont player can do but a General MIDI /slop
+player cannot. /slop
+
+## SNG settings that stay after a drum note /slop
+
+In the Snowboard Kids player, a drum note sets the instrument, the pan and the envelope of the channel, and they stay /slop
+after the drum. Nick64 gives the next ordinary note the settings of its track. Open questions: /slop
+- Pan: thousands of ordinary notes come after a drum with no pan command (Rocket: 3388). Find out if the later /slop
+  drivers keep the pan of the drum, or set the pan of the track again. /slop
+- Instrument: in Vigilante 8, 42 ordinary notes come after a drum with no instrument command. With the player code, they /slop
+  play the instrument of the drum. /slop
+- Transpose: Charlie Blast's Territory plays drums while a transpose is set (10 tracks). Find out if the driver /slop
+  transposes drums. A drum kit cannot, so Nick64 warns. /slop
+
+## Konami tracks with their own tempo /slop
+
+Each voice of the Konami driver has its own tempo, and in 93 of 928 songs the tracks move apart by more than 0.05 /slop
+seconds. N64MidiTool and Nick64 use the tempo of the first track. Possible changes, after we listen (see TO-CHECK.md): /slop
+- Change the ticks of each track so that its notes play at the correct time with the tempo of the sequence. The /slop
+  timing is then correct, but the notes of that track are not on the beats in a DAW. /slop
+- Find out if a different tempo is a mistake in the data or a part of the music, for example a track that fades /slop
+  out slowly at the end. /slop
+
 ## The Banjo-Tooie search as a fast profile /slop
 
 The compressed files of Banjo-Tooie have no magic word, so `compressedFiles(banjoTooieRareZip)` tries to decompress /slop

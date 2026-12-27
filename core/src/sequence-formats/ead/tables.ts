@@ -39,9 +39,11 @@ const SEQ_FILE_REVISION = 3;
  * The offsets count from the start of the table. The sequences follow the table, one after the other. /slop
  */
 export const seqFileLayout: SequenceTableLayout = {
+  // [COPY] [USER-FACING] /slop
   name: 'seqFile',
   read(reader, location) {
     const entries = readSeqFile(reader, location.table);
+    // [COPY] [USER-FACING] /slop
     return entries ? success(entries) : failure(`The data at ${hex(location.table)} is not a seqFile table.`);
   },
 };
@@ -53,10 +55,13 @@ export const seqFileLayout: SequenceTableLayout = {
  * An entry with length 0 is an alias: its offset is the index of the entry whose sequence it plays. /slop
  */
 export const audioTableLayout: SequenceTableLayout = {
+  // [COPY] [USER-FACING] /slop
   name: 'audioTable',
   read(reader, location) {
+    // [COPY] [USER-FACING] /slop
     if (location.dataStart === undefined) return failure('An audio table needs the position of its sequence data.');
     const entries = readAudioTable(reader, location.table, location.dataStart);
+    // [COPY] [USER-FACING] /slop
     return entries ? success(entries) : failure(`The data at ${hex(location.table)} is not an audio table.`);
   },
 };
@@ -127,12 +132,14 @@ export const searchEadSequenceTable: SequenceTableLocator = (rom: Rom) => {
     for (const file of files) {
       const decompressed = yaz0.decompress(rom.bytes.subarray(file.at));
       if (!decompressed.ok) continue;
+      // [COPY] [USER-FACING] /slop
       const container = { bytes: decompressed.value.bytes, description: `the Yaz0 file at ${hex(file.at)}` };
       found = findTables(new ByteReader(container.bytes), rom.bytes, false).map((location) => ({ ...location, container }));
       if (found.length > 0) break;
     }
   }
 
+  // [COPY] [USER-FACING] /slop
   if (found.length === 0) return failure('The ROM has no EAD sequence table that the search can find.');
   if (found.length > 1) return failure(`The search found more than one EAD sequence table: ${found.map(describeTable).join(', ')}.`);
   return success(found[0]!);
@@ -206,6 +213,7 @@ export function eadSequenceTable(options: EadSequenceTableOptions = {}): SongFin
         const found = findEadVersion(sequences);
         version = found.version;
         if (found.unknownCommands > 0 || found.errors > 0) {
+          // [COPY] [USER-FACING] /slop
           warnings.push(
             `No version of the EAD command set plays all sequences without problems. The finder uses the ${eadVersionName(version)} version, which ` +
               `has the fewest (${found.unknownCommands} unknown commands, ${found.errors} sequences with errors).`,

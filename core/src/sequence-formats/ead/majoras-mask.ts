@@ -71,6 +71,7 @@ const channel = changeCommands<Channel>(ocarinaOfTimeCommands.channel, {
   // Calls a function of the game code, which can change the value. The playback keeps the value. /slop
   0xbe: (channel) => {
     const index = channel.script.u8();
+    // [COPY] [USER-FACING] /slop
     channel.player.warn(`A channel calls function ${index} of the game (BE). The playback does not know what the function does.`);
   },
 });

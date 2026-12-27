@@ -75,6 +75,7 @@ export class ScriptState {
 
   u8(): number {
     if (this.pc >= this.player.data.length) {
+      // [COPY] [USER-FACING] /slop
       throw new ScriptError(`The ${this.owner} script reads past the end of the data (at ${hex(this.pc)}).`);
     }
     return this.player.data[this.pc++]!;
@@ -124,6 +125,7 @@ export class ScriptState {
 
   loopEnd(): void {
     const depth = this.stack.length;
+    // [COPY] [USER-FACING] /slop
     if (depth === 0) throw new ScriptError(`The ${this.owner} script has a loop end without a loop start.`);
     // A count of 0 gives 256 loops, as in the game (the counter has 8 bits). /slop
     const remaining = (this.loopCounts[depth - 1]! - 1) & 0xff;
@@ -134,12 +136,14 @@ export class ScriptState {
 
   /** Removes the top of the stack, for a loop break. /slop */
   pop(): void {
+    // [COPY] [USER-FACING] /slop
     if (this.stack.length === 0) throw new ScriptError(`The ${this.owner} script has a loop break outside a loop.`);
     this.stack.pop();
   }
 
   private push(address: number): void {
     if (this.stack.length >= MAX_STACK_DEPTH) {
+      // [COPY] [USER-FACING] /slop
       throw new ScriptError(`The ${this.owner} script uses more than ${MAX_STACK_DEPTH} levels of calls and loops.`);
     }
     this.stack.push(address);
@@ -249,6 +253,7 @@ export class Layer {
 
     const player = this.channel.player;
     for (let count = 0; ; count++) {
+      // [COPY] [USER-FACING] /slop
       if (count > MAX_COMMANDS_PER_TICK) throw new ScriptError(`The ${this.script.owner} script does not wait.`);
       const command = this.script.u8();
       if (command < 0xc0) {
@@ -301,6 +306,7 @@ export class Layer {
     this.delay = length;
     this.duration = Math.floor((this.noteDuration * length) / 256);
     if (length === 0 && player.commands.zeroDelayNotesUseSampleLength) {
+      // [COPY] [USER-FACING] /slop
       player.warn('A note has a delay of 0, so in the game it sounds for the length of its sample. The playback does not know that length.');
     }
     if (channel.muted) {
@@ -339,6 +345,7 @@ export class Layer {
 
     const key = semitone + EAD_KEY_OFFSET;
     if (key > 127) {
+      // [COPY] [USER-FACING] /slop
       player.warn(`A note is above MIDI key 127, so the playback left it out.`);
       this.released = true;
       return true;
@@ -380,6 +387,7 @@ export class Layer {
       from = semitone;
       to = target;
     } else {
+      // [COPY] [USER-FACING] /slop
       player.warn(`The portamento mode ${mode} is not known, so the playback did not glide.`);
       return { semitone };
     }
@@ -536,6 +544,7 @@ export class Channel extends ChannelSettings {
   private runScript(): void {
     const player = this.player;
     for (let count = 0; ; count++) {
+      // [COPY] [USER-FACING] /slop
       if (count > MAX_COMMANDS_PER_TICK) throw new ScriptError(`The ${this.script.owner} script does not wait.`);
       if (player.runCommand(player.commands.channel, 'channel', this, this.script.u8())) return;
     }
@@ -545,6 +554,7 @@ export class Channel extends ChannelSettings {
     this.instrument = instrument;
     this.hasInstrument = true;
     if (instrument >= 0x80) {
+      // [COPY] [USER-FACING] /slop
       this.player.warn('A channel uses a synthetic wave instrument (0x80 or more). The instrument number is not a bank instrument.');
     }
     this.player.channelChanged(this);
@@ -704,6 +714,7 @@ export class EadPlayback implements SequencePlayback {
   /** Counts a command that the version does not have. The game does nothing for it and reads no arguments. /slop */
   unknownCommand(kind: ScriptKind, command: number): void {
     this.unknownCommands++;
+    // [COPY] [USER-FACING] /slop
     this.warn(`The ${kind} command ${hex(command)} is not in the ${this.commands.name} command set, so the playback did nothing for it.`);
   }
 
@@ -717,6 +728,7 @@ export class EadPlayback implements SequencePlayback {
 
   checkAddress(address: number, owner: string): void {
     if (address < 0 || address >= this.data.length) {
+      // [COPY] [USER-FACING] /slop
       throw new ScriptError(`The ${owner} script uses the address ${hex(address)}, which is outside the sequence.`);
     }
   }
@@ -730,10 +742,12 @@ export class EadPlayback implements SequencePlayback {
   bank(index: number): number | undefined {
     const banks = this.params.banks;
     if (!banks) {
+      // [COPY] [USER-FACING] /slop
       this.warn('The sequence selects a sound bank, but the bank list is not known.');
       return undefined;
     }
     const bank = banks[index];
+    // [COPY] [USER-FACING] /slop
     if (bank === undefined) this.warn(`The sequence selects bank ${index}, but it has only ${banks.length} banks.`);
     return bank;
   }
@@ -804,6 +818,7 @@ export class EadPlayback implements SequencePlayback {
       this.emit({
         type: 'trackStart',
         track: id,
+        // [COPY] [USER-FACING] /slop
         name: `Channel ${channel.index}, layer ${layer.index}${drums ? ' (drums)' : ''}`,
         ...(drums && { percussion: true }),
         pitchBendRange: EAD_PITCH_BEND_RANGE,
@@ -872,6 +887,7 @@ export class EadPlayback implements SequencePlayback {
       return false;
     }
     for (let count = 0; ; count++) {
+      // [COPY] [USER-FACING] /slop
       if (count > MAX_COMMANDS_PER_TICK) throw new ScriptError('The sequence script does not wait.');
       if (this.runCommand(this.commands.sequence, 'sequence', this, this.script.u8())) return true;
     }

@@ -25,6 +25,7 @@ export const rnc = {
   },
   decompress(data) {
     const header = readHeader(data, 0);
+    // [COPY] [USER-FACING] /slop
     if (!header) return failure('The data does not start with a valid RNC header.');
     const body = data.subarray(HEADER_SIZE, HEADER_SIZE + header.compressedLength);
     const decoded = header.method === 1 ? decodeMethod1(body, header) : decodeMethod2(body, header);
@@ -188,6 +189,7 @@ function decodeMethod1(data: Uint8Array, header: Header): Result<Uint8Array> {
       written += length + 2;
     }
   }
+  // [COPY] [USER-FACING] /slop
   if (written !== output.length) return failure(`The RNC data gives ${written} bytes, but its header gives ${output.length} bytes.`);
   return success(output);
 }
@@ -288,10 +290,12 @@ function decodeMethod2(data: Uint8Array, header: Header): Result<Uint8Array> {
     }
     const count = Math.min(length, output.length - written);
     if (!copyEarlier(output, written, distance, count)) {
+      // [COPY] [USER-FACING] /slop
       return failure(`The RNC data has a copy that is not in the output, at compressed byte ${bits.position}.`);
     }
     written += count;
   }
+  // [COPY] [USER-FACING] /slop
   if (written !== output.length) return failure(`The RNC data gives ${written} bytes, but its header gives ${output.length} bytes.`);
   return success(output);
 }

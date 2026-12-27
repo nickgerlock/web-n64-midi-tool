@@ -191,11 +191,14 @@ export function findInFile<P>(
   songs: FoundSong<P>[],
   warnings: string[],
 ): boolean {
+  // [COPY] [USER-FACING] /slop
   const container: Container = { bytes, description: `the ${kind} file at ${hex(at)}` };
   const found = inner.find(asRom(rom, container.bytes), format);
   if (!found.ok || found.value.length === 0) return false;
+  // [COPY] [USER-FACING] /slop
   warnings.push(...found.warnings.map((warning) => `In ${container.description}: ${warning}`));
   for (const song of found.value) {
+    // [COPY] [USER-FACING] /slop
     const name = found.value.length === 1 ? `Song at ${hex(at)}` : `${song.name ?? 'Song'} in ${container.description}`;
     songs.push({ name, sequences: song.sequences.map((sequence) => ({ container, ...sequence })) });
   }

@@ -98,14 +98,17 @@ function probeWith(data: ByteReader, at: number, readHeader: HeaderReader): Comp
 
 function decompressWith(data: Uint8Array, readHeader: HeaderReader, name: string): Result<Decompressed> {
   const header = readHeader(new ByteReader(data), 0);
+  // [COPY] [USER-FACING] /slop
   if (!header) return failure(`The data does not start with a ${name} header.`);
   const maxLength = Math.min(header.length ?? header.maxLength ?? MAX_DECOMPRESSED_LENGTH, MAX_DECOMPRESSED_LENGTH);
   const inflated = inflate(data.subarray(header.dataStart), {
     maxOutputLength: maxLength,
     ...(header.length !== undefined && { expectedLength: header.length }),
   });
+  // [COPY] [USER-FACING] /slop
   if (!inflated.ok) return failure(`The ${name} data is not valid: ${inflated.error}`);
   const { bytes, compressedLength } = inflated.value;
+  // [COPY] [USER-FACING] /slop
   if (!header.agrees(bytes.length)) return failure(`The ${name} header does not agree with the decompressed length (${bytes.length} bytes).`);
   return success({ bytes, compressedLength: header.dataStart + compressedLength });
 }

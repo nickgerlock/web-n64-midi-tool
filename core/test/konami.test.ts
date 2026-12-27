@@ -137,3 +137,21 @@ test('recognizes a Konami LZ file only if it starts with a sequence header', () 
   assert.equal(konamiLzSequenceFiles.probe?.(file([0, 3, 0, 9]), 0), null);
   assert.equal(konamiLzSequenceFiles.probe?.(file([0, 8, 0, 4, 0, 0, 0, 0]), 0), null);
 });
+
+test('warns about a track with a different tempo only if its notes move away by more than a small time', () => {
+  const firstTrack = [0xd0, 120, 0x30, 48, 127, 100, 0xd0, 100, 0x30, 192, 127, 100, 0xff];
+  // The tempo change is 1 tick later than in Track 1: the tracks move apart by 2 milliseconds. /slop
+  const oneTickLater = [0xd0, 120, 0x30, 49, 127, 100, 0xd0, 100, 0x30, 191, 127, 100, 0xff];
+  const near = expectSuccess(konami.parse(plainSequence([firstTrack, oneTickLater]), undefined));
+  assert.deepEqual(near.warnings, []);
+  // At 60 beats per minute, 4 beats take 4 seconds, not 2. With gate 127 the note sounds for 191 ticks, so 1.98 seconds. /slop
+  const slow = [0xd0, 60, 0x30, 192, 127, 100, 0xff];
+  const far = expectSuccess(konami.parse(plainSequence([[0xd0, 120, 0x30, 192, 127, 100, 0xff], slow]), undefined));
+  assert.deepEqual(near.value.tempo, [
+    { tick: 0, beatsPerMinute: 120 },
+    { tick: 48, beatsPerMinute: 100 },
+  ]);
+  assert.deepEqual(far.warnings, [
+    'Track 2: the tempo changes are not the same as in Track 1, and the notes of the two tracks move apart by up to 1.98 seconds. The sequence uses the tempo of Track 1.',
+  ]);
+});

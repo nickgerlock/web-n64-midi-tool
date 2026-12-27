@@ -133,6 +133,7 @@ const layer = changeCommands<Layer>(superMario64Commands.layer, {
 });
 
 export const marioKart64Commands: EadCommandSet = {
+  // [COPY] [USER-FACING] /slop
   name: 'Mario Kart 64',
   sequence,
   channel,

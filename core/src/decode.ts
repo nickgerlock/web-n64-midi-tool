@@ -29,6 +29,7 @@ export function decodeSong<P>(
 ): Result<Song> {
   const warnings: string[] = [];
   const sequences: Sequence[] = [];
+  // [COPY] [USER-FACING] /slop
   const label = (index: number) => (found.sequences.length > 1 ? `Sequence ${index + 1}: ` : '');
   for (const [index, sequence] of found.sequences.entries()) {
     const end = sequence.length === undefined ? undefined : sequence.offset + sequence.length;

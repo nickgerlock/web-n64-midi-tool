@@ -28,6 +28,7 @@ export const fla2 = {
   },
   decompress(data) {
     const length = readLength(data, 0);
+    // [COPY] [USER-FACING] /slop
     if (length === null) return failure('The data does not start with a valid FLA2 header.');
     const output = new Uint8Array(length);
     let read = HEADER_SIZE;

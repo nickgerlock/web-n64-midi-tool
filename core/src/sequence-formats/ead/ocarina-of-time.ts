@@ -85,6 +85,7 @@ const sequence = changeCommands<EadPlayback>(starFox64Commands.sequence, {
   },
   // Stops the sequence script. Then the driver does not run the channels either, so the sequence ends. /slop
   0xc6: (player) => {
+    // [COPY] [USER-FACING] /slop
     player.warn('The sequence stops its script (C6). The playback ends the sequence there.');
     player.enabled = false;
     return true;
@@ -101,6 +102,7 @@ const sequence = changeCommands<EadPlayback>(starFox64Commands.sequence, {
   0xc4: (player) => {
     const target = player.script.u8();
     const sequenceId = player.script.u8();
+    // [COPY] [USER-FACING] /slop
     player.warn(`The sequence starts sequence ${sequenceId} (C4). The playback does not play other sequences.`);
     if (target !== 0xff) return false;
     player.enabled = false;
@@ -133,6 +135,7 @@ const sequence = changeCommands<EadPlayback>(starFox64Commands.sequence, {
   ...commandRange<EadPlayback>(0xb0, 16, (player, command) => {
     const sequenceId = player.script.u8();
     player.script.u16();
+    // [COPY] [USER-FACING] /slop
     player.warn(`The sequence loads sequence ${sequenceId} into its data (BX). The playback does not do this.`);
     player.writePort(command & 0xf, LOAD_DONE);
   }),
@@ -148,6 +151,7 @@ const LAYER_COUNT = 4;
 function layerIndex(channel: Channel, command: number): number {
   const index = command & 7;
   if (index < LAYER_COUNT) return index;
+  // [COPY] [USER-FACING] /slop
   channel.player.warn(`A channel uses layer ${index}, but a channel has only ${LAYER_COUNT} layers. As in the game, the playback uses layer 0.`);
   return 0;
 }
@@ -285,6 +289,7 @@ const layer = changeCommands<Layer>(starFox64Commands.layer, {
 });
 
 export const ocarinaOfTimeCommands: EadCommandSet = {
+  // [COPY] [USER-FACING] /slop
   name: 'Ocarina of Time',
   sequence,
   channel,
