@@ -34,5 +34,7 @@ test('finds drift and phase', () => {
   assert.equal(sameTempo({ tempo: [], loop: { start: 0, end: 96 }, end: 96 }, { tempo: [at(112)], loop: { start: 0, end: 96 }, end: 96 }), false);
   // Loops of 48 and 96 ticks with the same tempo come together again on each pass of 96 ticks. /slop
   assert.equal(sameTempo({ tempo: [at(100)], loop: { start: 0, end: 48 }, end: 48 }, { tempo: [at(100)], loop: { start: 0, end: 96 }, end: 96 }), true);
-  assert.deepEqual(tempoGroups([{ tempo: [at(100)], end: 96 }, { tempo: [at(50)], end: 96 }, { tempo: [at(100)], end: 96 }]), [[0, 2], [1]]);
+  // A tempo of 126 in place of 127 for 4 beats moves the tracks apart by less than a beat, so they only drift. /slop
+  assert.equal(sameTempo({ tempo: [at(126)], end: 400 }, { tempo: [at(127), at(126, 192)], end: 400 }), true);
+  assert.deepEqual(tempoGroups([{ tempo: [at(100)], end: 400 }, { tempo: [at(50)], end: 400 }, { tempo: [at(100)], end: 400 }]), [[0, 2], [1]]);
 });

@@ -196,3 +196,13 @@ test('starts the tempo at 128, as the driver does, when a track sets no tempo at
     { tick: 48, beatsPerMinute: 100 },
   ]);
 });
+
+test('moves the notes of a track that drifts to the ticks of the first track of its tempo part', () => {
+  // Track 2 is written at half the ticks: 48 ticks at tempo 50 take as long as 96 ticks at tempo 100. Then both play /slop
+  // at tempo 64, so the second note of Track 2 plays at tick 96 of Track 1. /slop
+  const first = [0xd0, 100, 0x30, 96, 127, 100, 0xd0, 64, 0x30, 48, 127, 100, 0xff];
+  const halfTime = [0xd0, 50, 0x32, 48, 127, 100, 0xd0, 64, 0x32, 48, 127, 100, 0xff];
+  const sequence = parse(plainSequence([first, halfTime]));
+  assert.equal(sequence.tempoParts, undefined);
+  assert.deepEqual(notes(sequence, 'Track 2').map((note) => note.tick), [0, 96]);
+});

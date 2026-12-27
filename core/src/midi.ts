@@ -167,7 +167,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
   if (track.percussion && channel !== PERCUSSION_CHANNEL) events.add(0, drumChannelMessage(channel), EVENT_PRIORITY.channelType);
   const bendRange = clamp(track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE, 0, 127, 'pitch bend range');
 
-  const sorted = [...track.events].sort((a, b) => a.tick - b.tick);
+  const sorted = track.events.map((event) => moveIntoKeyRange(event, warn)).sort((a, b) => a.tick - b.tick);
   const cutoffs = nextTicksOfSameKind(sorted);
   const noteEnds = findNoteEnds(sorted, warn);
   const current: Partial<Record<ControlName, number>> = {};
@@ -342,6 +342,18 @@ function writeNoteOverride(
 }
 
 /**
+ * Moves a note whose key is less than 0 or more than 127 by whole octaves into the MIDI key range, so that the note is /slop
+ * not lost. A transpose can move a note out of the range, for example in SNG songs. /slop
+ */
+function moveIntoKeyRange(event: SequenceEvent, warn: (message: string) => void): SequenceEvent {
+  if (event.type !== 'note' || !Number.isInteger(event.key) || (event.key >= 0 && event.key <= 127)) return event;
+  const octaves = event.key < 0 ? Math.ceil(-event.key / 12) : -Math.ceil((event.key - 127) / 12);
+  // [COPY] [USER-FACING] /slop
+  warn('some notes had keys that were not from 0 to 127, so the writer moved them by whole octaves into that range.');
+  return { ...event, key: event.key + octaves * 12 };
+}
+
+/**
  * Finds the tick where each note stops. /slop
  * MIDI cannot play two notes on the same key and channel at the same time. /slop
  * Thus, if a note on a key starts before the previous note on that key stops, the previous note stops early. /slop
@@ -353,7 +365,7 @@ function findNoteEnds(events: SequenceEvent[], warn: (message: string) => void):
     if (event.type !== 'note') continue;
     if (!Number.isInteger(event.key) || event.key < 0 || event.key > 127) {
       // [COPY] [USER-FACING] /slop
-      warn(`some notes had keys that were not from 0 to 127, so the writer left them out.`);
+      warn(`some notes had keys that were not whole numbers, so the writer left them out.`);
     } else if (!(event.length > 0)) {
       // [COPY] [USER-FACING] /slop
       warn(`some notes had no length, so the writer left them out.`);

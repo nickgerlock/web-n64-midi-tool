@@ -118,11 +118,12 @@ Other differences between these drivers and the Nick64 reader: /slop
 ## Konami tracks with their own tempo /slop
 
 Each track of the Konami driver has its own tempo (from the decompilation of Goemon's Great Adventure: trkUpdate in /slop
-src/sndtrack.c). Nick64 now gives a song whose track tempos phase as one MIDI file for each tempo (see sameTempo in /slop
-konami-tempo.ts). This is in 90 of 928 songs of the 15 local games. Open items: /slop
-- Tracks that only drift stay in one file, with the tempo of the first track. Their notes can be a little early or /slop
-  late. We can move their ticks to the times that the driver steps give. /slop
+src/sndtrack.c). Nick64 gives a song whose track tempos phase as one MIDI file for each tempo (see sameTempo in /slop
+konami-tempo.ts). This is in 70 of 928 songs of the 15 local games. In each file, the ticks of tracks that only drift /slop
+move to the times of the first track (see tickMapping), so all notes play at their correct times. Open items: /slop
 - A track goes into a group if it agrees with the first track of the group only, not with all tracks of the group. /slop
+- In a loop, tickMapping moves all ticks by the same number. This is correct only if the two loops have the same /slop
+  tempos. A track that is written at half the ticks in its loop is not handled. /slop
 - We use the timing of the driver of Goemon's Great Adventure for all Konami games. /slop
 - The web app has no control to select one file ('oneFile' in MidiExportOptions). /slop
 - In one-file mode, warnings about the loops of the tracks come from the tempo parts, not from the one file. /slop

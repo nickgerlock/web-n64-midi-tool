@@ -87,8 +87,8 @@ const COUNTER_TOLERANCE = 2;
  * they move apart again and again (they phase): /slop
  * - If both tracks loop, they phase if the distance between them, in steps of the driver, is different after each /slop
  *   repeat of their common loop. /slop
- * - Otherwise, they phase if their tempos are different at the end of the part where both play: the last beat of /slop
- *   that part takes a different number of steps. /slop
+ * - Otherwise, they phase if, at a time where both play, the ticks of the two tracks are more than a beat apart. /slop
+ *   Small differences, for example a tempo ramp 1 tick later, do not move the tracks that far apart. /slop
  */
 export function sameTempo(a: TempoTrack, b: TempoTrack): boolean {
   if (a.tempo.length === 0 && b.tempo.length === 0) return true;
@@ -104,17 +104,31 @@ export function sameTempo(a: TempoTrack, b: TempoTrack): boolean {
     const distance = (tick: number) => stepsA[tick]! - stepsB[tick]!;
     return Math.abs(distance(start + 3 * period) - distance(start + period)) <= COUNTER_TOLERANCE;
   }
-  const end = Math.min(a.loop ? Infinity : a.end, b.loop ? Infinity : b.end);
-  if (end <= 0) return true;
-  // The steps of one tick change a little with the remainder of the counter, so compare the steps of the last beat. /slop
-  const stepsA = driverSteps(a, end);
-  const stepsB = driverSteps(b, end);
-  const from = Math.max(0, end - BEAT);
-  return Math.abs(stepsA[end]! - stepsA[from]! - (stepsB[end]! - stepsB[from]!)) <= 1;
+  // The end of the part where both play, in steps. A looped track plays until the other track ends. /slop
+  const horizon = (track: TempoTrack, other: TempoTrack) => (track.loop ? Math.max(track.loop.end, other.end) * 4 : track.end);
+  const stepsA = driverSteps(a, horizon(a, b));
+  const stepsB = driverSteps(b, horizon(b, a));
+  const end = Math.min(a.loop ? Infinity : stepsA[a.end]!, b.loop ? Infinity : stepsB[b.end]!, stepsA[stepsA.length - 1]!, stepsB[stepsB.length - 1]!);
+  for (let tick = 0; tick < stepsA.length && stepsA[tick]! <= end; tick++) {
+    if (Math.abs(tick - tickAt(stepsB, stepsA[tick]!)) > BEAT) return false;
+  }
+  return true;
 }
 
 /** The ticks of a beat in a Konami sequence. /slop */
 const BEAT = 48;
+
+/** The last tick that starts at or before `step`. /slop */
+function tickAt(steps: Float64Array, step: number): number {
+  let low = 0;
+  let high = steps.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (steps[middle]! <= step) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
 
 /** If the common loop of two tracks is longer than this number of times their longer loop, the check uses fewer passes. /slop */
 const MAX_COMMON_LOOP_FACTOR = 64;
@@ -135,4 +149,45 @@ export function tempoGroups(tracks: TempoTrack[]): number[][] {
 
 function greatestCommonDivisor(a: number, b: number): number {
   return b === 0 ? a : greatestCommonDivisor(b, a % b);
+}
+
+/**
+ * Gives a function that changes a tick of `track` into the tick of `leader` that plays at the same time in the game. /slop
+ * Use it for tracks of one tempo group (see sameTempo): then the notes of the track play at their correct times with /slop
+ * the tempo of the leader. /slop
+ *
+ * Before the loop of the track, the function uses the steps of the driver for each tick, with fractions between /slop
+ * ticks, and rounds the result. From the start of the loop, it moves each tick by the same number of ticks as the start /slop
+ * of the loop. Then the loop keeps its length, and each pass of the loop is the same. /slop
+ */
+export function tickMapping(track: TempoTrack, leader: TempoTrack): (tick: number) => number {
+  if (sameTempoEvents(track, leader)) return (tick) => tick;
+  const horizon = (track.loop?.end ?? track.end) + 1;
+  const steps = driverSteps(track, horizon);
+  let leaderSteps = driverSteps(leader, horizon);
+  while (leaderSteps[leaderSteps.length - 1]! < steps[horizon]!) leaderSteps = driverSteps(leader, leaderSteps.length * 2);
+  const exact = (tick: number): number => {
+    const target = steps[Math.min(Math.max(tick, 0), horizon)]!;
+    let low = 0;
+    let high = leaderSteps.length - 1;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (leaderSteps[middle]! <= target) low = middle;
+      else high = middle;
+    }
+    const span = leaderSteps[high]! - leaderSteps[low]!;
+    return low + (span > 0 ? (target - leaderSteps[low]!) / span : 0);
+  };
+  const loopShift = track.loop ? Math.round(exact(track.loop.start)) - track.loop.start : 0;
+  return (tick) => (track.loop && tick >= track.loop.start ? tick + loopShift : Math.round(exact(tick)));
+}
+
+function sameTempoEvents(a: TempoTrack, b: TempoTrack): boolean {
+  return (
+    a.tempo.length === b.tempo.length &&
+    a.tempo.every((change, index) => {
+      const other = b.tempo[index]!;
+      return change.tick === other.tick && change.beatsPerMinute === other.beatsPerMinute && change.rampLength === other.rampLength;
+    })
+  );
 }

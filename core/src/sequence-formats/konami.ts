@@ -8,7 +8,7 @@ import { compressedFiles } from '../song-finders/compressed-files.ts';
 import type { SongFinder } from '../song-finders/song-finder.ts';
 import { dcArgumentSize, findDcRule, type DcRule } from './konami-driver.ts';
 import type { StaticSequenceFormat } from './sequence-format.ts';
-import { START_TEMPO, tempoGroups, type TempoTrack } from './konami-tempo.ts';
+import { START_TEMPO, tempoGroups, tickMapping, type TempoTrack } from './konami-tempo.ts';
 import { combineTrackLoops, type TrackLoop, type TrackWithLoop } from './track-loops.ts';
 
 /**
@@ -306,15 +306,24 @@ function decode(bytes: Uint8Array, dcRule: DcRule | undefined): Result<Sequence>
   }
 
   // Each voice of the driver has its own tempo. A MIDI file has one tempo, so voices whose tempos phase go into /slop
-  // separate parts (see sameTempo). The sequence itself has all voices, with the tempo of the first part. /slop
+  // separate parts (see sameTempo). In a part, the ticks of each voice move to the times of the first voice of the /slop
+  // part (see tickMapping). The sequence itself has all voices, with the tempo of the first part. /slop
   const voices = read.flatMap((track, index) => (index % 2 === 0 && [...track.events, ...read[index + 1]!.events].some((event) => event.type === 'note') ? [index] : []));
-  const groups = tempoGroups(voices.map((index) => tempoTrack(read[index]!, read[index + 1]!))).map((group) => group.map((member) => voices[member]!));
-  if (groups.length < 2) {
-    const sequence = buildSequence(read, names, read.map((_, index) => index), warnings, true);
-    return success(sequence, warnings.list());
+  const tempoTracks = new Map(voices.map((index) => [index, tempoTrack(read[index]!, read[index + 1]!)]));
+  const groups = tempoGroups(voices.map((index) => tempoTracks.get(index)!)).map((group) => group.map((member) => voices[member]!));
+  const retimed = [...read];
+  for (const group of groups) {
+    const leader = tempoTracks.get(group[0]!)!;
+    for (const index of group.slice(1)) {
+      const mapping = tickMapping(tempoTracks.get(index)!, leader);
+      for (const position of [index, index + 1]) retimed[position] = retimeTrack(read[position]!, mapping);
+    }
   }
-  const all = buildSequence(read, names, read.map((_, index) => index), new WarningList(), false);
-  const tempoParts = groups.map((group) => buildSequence(read, names, group.flatMap((index) => [index, index + 1]), warnings, true));
+  const sequenceOf = (group: number[], parts: number[][], partWarnings: WarningList) =>
+    buildSequence(retimed, names, parts.flatMap((members) => members.flatMap((index) => [index, index + 1])), group[0]!, partWarnings);
+  if (groups.length < 2) return success(sequenceOf(groups[0] ?? [0], groups, warnings), warnings.list());
+  const all = sequenceOf(groups[0]!, groups, new WarningList());
+  const tempoParts = groups.map((group) => sequenceOf(group, [group], warnings));
   return success({ ...all, tempoParts }, warnings.list());
 }
 
@@ -327,87 +336,36 @@ function tempoTrack(melodic: TrackWithLoop<TrackEvent>, drums: TrackWithLoop<Tra
   return { tempo, end, ...(melodic.loop && { loop: melodic.loop }) };
 }
 
+/** Moves the events and the loop of a track with a tick mapping. The end of a note or a ramp moves with the mapping too. /slop */
+function retimeTrack(track: TrackWithLoop<TrackEvent>, mapping: (tick: number) => number): TrackWithLoop<TrackEvent> {
+  const events = track.events.map((event): TrackEvent => {
+    const tick = mapping(event.tick);
+    if (event.type === 'note') return { ...event, tick, length: Math.max(1, mapping(event.tick + event.length) - tick) };
+    if ('rampLength' in event && event.rampLength) return { ...event, tick, rampLength: Math.max(1, mapping(event.tick + event.rampLength) - tick) };
+    return { ...event, tick };
+  });
+  return { events, ...(track.loop && { loop: { start: mapping(track.loop.start), end: mapping(track.loop.end) } }) };
+}
+
 /**
- * Makes a sequence from some of the tracks that the reader read (`indexes`), with the tempo of the first of them that /slop
- * sets a tempo. If `driftWarnings` is true, a warning tells about each track that moves away from that tempo by more /slop
- * than MAX_TEMPO_DRIFT. Many tracks change the tempo 1 or 2 ticks before or after the first track, and that is not audible. /slop
+ * Makes a sequence from some of the tracks that the reader read (`indexes`), with the tempo of the voice `leader`. /slop
+ * The driver starts each track with the tempo START_TEMPO. /slop
  */
-function buildSequence(read: TrackWithLoop<TrackEvent>[], allNames: string[], indexes: number[], warnings: WarningList, driftWarnings: boolean): Sequence {
+function buildSequence(read: TrackWithLoop<TrackEvent>[], allNames: string[], indexes: number[], leader: number, warnings: WarningList): Sequence {
   const names = indexes.map((index) => allNames[index]!);
   const combined = combineTrackLoops(alignLoops(indexes.map((index) => read[index]!)), names, warnings);
-  const tempoMaps: { name: string; tempo: TempoChange[]; end: number }[] = [];
   const tracks: Track[] = [];
+  let tempo: TempoChange[] = [];
   for (const [position, events] of combined.events.entries()) {
+    if (indexes[position] === leader) tempo = tempoChanges(events);
     const percussion = indexes[position]! % 2 === 1;
-    const end = Math.max(0, ...events.map((event) => event.tick + (event.type === 'note' ? event.length : 0)));
-    if (!percussion) tempoMaps.push({ name: names[position]!, tempo: tempoChanges(events), end });
     const music = events.filter((event): event is SequenceEvent => event.type !== 'tempo' && event.type !== 'bend');
     if (!music.some((event) => event.type === 'note')) continue;
     const { events: bent, pitchBendRange } = applyBends(events, music);
     tracks.push({ name: names[position]!, ...(percussion && { percussion }), ...(pitchBendRange !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange }), events: bent });
   }
-  const withTempo = tempoMaps.filter((map) => map.tempo.length > 0);
-  const leader = withTempo[0];
-  // The driver starts each track with the tempo START_TEMPO. /slop
-  const tempo = leader?.tempo[0]?.tick === 0 ? leader.tempo : [{ tick: 0, beatsPerMinute: START_TEMPO }, ...(leader?.tempo ?? [])];
-  if (driftWarnings && leader) {
-    for (const map of withTempo.slice(1)) {
-      const drift = tempoDrift(tempo, map.tempo, Math.min(map.end, Math.max(...tempoMaps.map((other) => other.end))));
-      if (drift > MAX_TEMPO_DRIFT) {
-        // [COPY] [USER-FACING] /slop
-        warnings.add(
-          `${map.name}: the tempo changes are not the same as in ${leader.name}, and the notes of the two tracks move apart by up to ${drift.toFixed(2)} seconds. The sequence uses the tempo of ${leader.name}.`,
-        );
-      }
-    }
-  }
+  if (tempo[0]?.tick !== 0) tempo = [{ tick: 0, beatsPerMinute: START_TEMPO }, ...tempo];
   return { ticksPerBeat: TICKS_PER_BEAT, tempo, tracks, ...(combined.loop && { loop: combined.loop }) };
-}
-
-/** The largest time, in seconds, that a track can move away from the tempo of the sequence with no warning. /slop */
-const MAX_TEMPO_DRIFT = 0.05;
-
-/**
- * The largest difference, in seconds, between the times of a tick with two tempo maps, from tick 0 to `end`. /slop
- * Between two tempo changes, the difference changes in one direction, so it is sufficient to compare the ticks of /slop
- * the changes. /slop
- */
-function tempoDrift(a: TempoChange[], b: TempoChange[], end: number): number {
-  const ticks = new Set([end]);
-  for (const change of [...a, ...b]) {
-    if (change.tick > end) continue;
-    ticks.add(change.tick);
-    if (change.rampLength) ticks.add(Math.min(change.tick + change.rampLength, end));
-  }
-  return Math.max(...[...ticks].map((tick) => Math.abs(secondsAt(a, tick) - secondsAt(b, tick))));
-}
-
-/**
- * The time of a tick in seconds. A ramp changes the beats per minute linearly to the new value, and the next change /slop
- * stops it, as in the MIDI writer. Before the first change, the tempo is START_TEMPO, as in the driver. /slop
- */
-function secondsAt(tempo: TempoChange[], tick: number): number {
-  const secondsPerTick = (beatsPerMinute: number) => 60 / beatsPerMinute / TICKS_PER_BEAT;
-  let seconds = 0;
-  let at = 0;
-  let beatsPerMinute: number = START_TEMPO;
-  for (const [index, change] of tempo.entries()) {
-    if (change.tick >= tick) break;
-    seconds += (change.tick - at) * secondsPerTick(beatsPerMinute);
-    const next = Math.min(tempo[index + 1]?.tick ?? Infinity, tick);
-    const rampEnd = Math.min(change.tick + (change.rampLength ?? 0), next);
-    if (rampEnd > change.tick) {
-      // The time of a linear ramp of the beats per minute, from `beatsPerMinute` at its start. /slop
-      const slope = (change.beatsPerMinute - beatsPerMinute) / change.rampLength!;
-      const to = beatsPerMinute + slope * (rampEnd - change.tick);
-      seconds += slope === 0 ? (rampEnd - change.tick) * secondsPerTick(to) : (60 / TICKS_PER_BEAT) * (Math.log(to / beatsPerMinute) / slope);
-      beatsPerMinute = rampEnd === change.tick + change.rampLength! ? change.beatsPerMinute : to;
-    } else {
-      beatsPerMinute = change.beatsPerMinute;
-    }
-    at = rampEnd;
-  }
-  return seconds + (tick - at) * secondsPerTick(beatsPerMinute);
 }
 
 /** The tempo changes of a track, without changes that do not change the tempo. /slop */

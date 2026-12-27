@@ -130,9 +130,18 @@ test('stops an overlapped note early, and warns', () => {
 });
 
 test('leaves out notes that cannot be written, and warns', () => {
-  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, 128), note(0, 0, 60), note(0, 10, 61)])])));
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, 60.5), note(0, 0, 60), note(0, 10, 61)])])));
   assert.equal(musicEvents(readMidi(bytes).tracks[1]!).length, 2);
   assert.equal(warnings.length, 2);
+});
+
+test('moves notes outside the MIDI key range by whole octaves, and warns', () => {
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, -2), note(20, 10, 138)])])));
+  assert.deepEqual(
+    musicEvents(readMidi(bytes).tracks[1]!).filter((event) => event.kind === 'noteOn').map((event) => (event as { key: number }).key),
+    [10, 126],
+  );
+  assert.deepEqual(warnings, ['Track 1: some notes had keys that were not from 0 to 127, so the writer moved them by whole octaves into that range.']);
 });
 
 test('changes a velocity of 0 to 1', () => {
