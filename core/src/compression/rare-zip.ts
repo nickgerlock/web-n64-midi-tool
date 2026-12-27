@@ -1,11 +1,12 @@
 import { ByteReader } from '../bytes.ts';
 import { failure, success, type Result } from '../result.ts';
 import type { CompressionProbeResult, CompressionScheme, Decompressed } from './compression-scheme.ts';
-import { inflate, isPossibleDeflateStart } from './deflate.ts';
+import { inflate, isPossibleDeflateStart, rawDeflate } from './deflate.ts';
 
 /** Files larger than this are not real files of these games. /slop */
 const MAX_DECOMPRESSED_LENGTH = 16 * 1024 * 1024;
 const BANJO_TOOIE_LENGTH_UNIT = 16;
+const BANJO_TOOIE_HEADER_LENGTH = 2;
 
 /** Where the DEFLATE data starts after the header, and what the header tells about the decompressed length. /slop */
 interface RareZipHeader {
@@ -56,6 +57,9 @@ export const banjoTooieRareZip = {
   decompress(data) {
     return decompressWith(data, readBanjoTooieHeader, 'Banjo-Tooie Rare zip');
   },
+  decompressInto(data, at, output) {
+    return at + BANJO_TOOIE_HEADER_LENGTH < data.length ? rawDeflate.decompressInto(data, at + BANJO_TOOIE_HEADER_LENGTH, output) : 0;
+  },
 } satisfies CompressionScheme;
 
 type HeaderReader = (data: ByteReader, at: number) => RareZipHeader | null;
@@ -81,7 +85,7 @@ function readBanjoTooieHeader(data: ByteReader, at: number): RareZipHeader | nul
   if (at + 3 > data.length) return null;
   const units = data.u16(at);
   if (units === 0) return null;
-  return { dataStart: 2, maxLength: units * BANJO_TOOIE_LENGTH_UNIT, agrees: (actual) => Math.ceil(actual / BANJO_TOOIE_LENGTH_UNIT) === units };
+  return { dataStart: BANJO_TOOIE_HEADER_LENGTH, maxLength: units * BANJO_TOOIE_LENGTH_UNIT, agrees: (actual) => Math.ceil(actual / BANJO_TOOIE_LENGTH_UNIT) === units };
 }
 
 function probeWith(data: ByteReader, at: number, readHeader: HeaderReader): CompressionProbeResult | null {

@@ -18,6 +18,13 @@ export interface CompressedFilesOptions<P> extends ScanOptions {
   /** With `startTest`: the largest decompressed file. The default is 0x50000 bytes, as in N64MidiTool. /slop */
   maxFileLength?: number;
   /**
+   * With `startTest`: how the finder decompresses a file after the start bytes pass the test. The default, /slop
+   * 'decompressInto', is for a scheme that does not know where its files end. 'decompress' is for a scheme that /slop
+   * knows, for example from a length in its header. Then the scheme can refuse the file, and after a file with songs /slop
+   * the finder continues after the last compressed byte of the file. /slop
+   */
+  fileDecompression?: 'decompressInto' | 'decompress';
+  /**
    * With `startTest`: gives the positions to try, in place of a scan. For example, a locator can read the file table /slop
    * of a game. /slop
    */
@@ -27,6 +34,7 @@ export interface CompressedFilesOptions<P> extends ScanOptions {
 /** A test of the first bytes of a decompressed file, for example of the header of a sequence format. /slop */
 export interface StartTest {
   length: number;
+  /** Gets `length` bytes, or fewer if the file is shorter. /slop */
   accepts(start: Uint8Array): boolean;
   /**
    * Bytes that the compressed data of each file has near its start, for example the literal bytes of a magic word. /slop
@@ -81,7 +89,7 @@ export function compressedFiles<P = void>(scheme: CompressionScheme, options: Co
 }
 
 /**
- * The finder of `compressedFiles` with a start test. A file with no end marker has no known compressed length, so /slop
+ * The finder of `compressedFiles` with a start test. With 'decompressInto', a file has no known compressed length, so /slop
  * the finder does not continue after the file: it tries the next aligned position. /slop
  */
 function startTestFiles<P>(scheme: CompressionScheme, startTest: StartTest, inner: SongFinder<P>, options: CompressedFilesOptions<P>): SongFinder<P> {
@@ -95,16 +103,29 @@ function startTestFiles<P>(scheme: CompressionScheme, startTest: StartTest, inne
       const warnings: string[] = [];
       const startBytes = new Uint8Array(startTest.length);
       let fileBytes: Uint8Array | undefined;
-      const tryPosition = (at: number) => {
-        if (scheme.probe && !scheme.probe(rom.reader, at)) return;
-        if (decompressInto(rom.bytes, at, startBytes) < startBytes.length || !startTest.accepts(startBytes)) return;
+      /** Gives the first position after the file, or `at` if the finder must try the next aligned position. /slop */
+      const tryPosition = (at: number): number => {
+        if (scheme.probe && !scheme.probe(rom.reader, at)) return at;
+        if (!startTest.accepts(startBytes.subarray(0, decompressInto(rom.bytes, at, startBytes)))) return at;
+        if (options.fileDecompression === 'decompress') {
+          const decompressed = scheme.decompress(rom.bytes.subarray(at));
+          if (!decompressed.ok || !findInFile(rom, format, inner, scheme.id, at, decompressed.value.bytes, songs, warnings)) return at;
+          return at + Math.ceil(decompressed.value.compressedLength / alignment) * alignment;
+        }
         fileBytes ??= new Uint8Array(maxFileLength);
         const length = decompressInto(rom.bytes, at, fileBytes);
         findInFile(rom, format, inner, scheme.id, at, fileBytes.slice(0, length), songs, warnings);
+        return at;
       };
       const first = Math.ceil(start / alignment) * alignment;
       const candidates = options.positions?.(rom) ?? (startTest.anchors ? anchoredPositions(rom.bytes, startTest.anchors, alignment, first, end) : alignedPositions(first, end, alignment));
-      for (const at of candidates) if (at >= first && at < end) tryPosition(at);
+      // The positions in the last file with songs. A positions function can give positions in a different order. /slop
+      let file = { start: 0, end: 0 };
+      for (const at of candidates) {
+        if (at < first || at >= end || (at > file.start && at < file.end)) continue;
+        const after = tryPosition(at);
+        if (after > at) file = { start: at, end: after };
+      }
       return success(songs, warnings);
     },
   };

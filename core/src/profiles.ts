@@ -17,7 +17,12 @@ import { decodeSong, findSongs, type SequenceStorageProfile } from './decode.ts'
 import type { ProgramRenderOptions } from './render-program.ts';
 import { failure, success, type Result } from './result.ts';
 import type { Rom } from './rom.ts';
-import { compactMidi, compactMidiWithTrackCount } from './sequence-formats/compact-midi.ts';
+import {
+  COMPACT_MIDI_WITH_TRACK_COUNT_START_LENGTH,
+  compactMidi,
+  compactMidiWithTrackCount,
+  isCompactMidiWithTrackCountStart,
+} from './sequence-formats/compact-midi.ts';
 import { eadFormat } from './sequence-formats/ead/ead.ts';
 import { eadSequenceTable } from './sequence-formats/ead/tables.ts';
 import { konami, konamiLzSequenceFiles } from './sequence-formats/konami.ts';
@@ -85,6 +90,16 @@ function describeLocation(sequence: FoundSequence<unknown>): string {
   const length = sequence.length !== undefined ? ` (${hex(sequence.length)} bytes)` : '';
   return `${hex(sequence.offset)}${length}${sequence.container ? ` in ${sequence.container.description}` : ''}`;
 }
+
+/**
+ * The start test for Banjo-Tooie songs. The Banjo-Tooie header has no magic, so without the test the finder /slop
+ * decompresses at each position where DEFLATE data can start. In some ROMs that are not Banjo-Tooie, this takes more /slop
+ * than 10 seconds. /slop
+ */
+const compactMidiWithTrackCountStart = {
+  length: COMPACT_MIDI_WITH_TRACK_COUNT_START_LENGTH,
+  accepts: isCompactMidiWithTrackCountStart,
+} as const satisfies StartTest;
 
 /** The largest position of an SNG sequence in a file for `nearSngStart`. /slop */
 const NEAR_START_LENGTH = 0x40;
@@ -154,7 +169,10 @@ export const knownProfiles: readonly KnownProfile[] = [
   knownProfile(
     'compact-midi-banjo-tooie',
     'Compact MIDI in Banjo-Tooie Rare zip files',
-    { format: compactMidiWithTrackCount, finder: compressedFiles(banjoTooieRareZip, { alignment: 4 }) },
+    {
+      format: compactMidiWithTrackCount,
+      finder: compressedFiles(banjoTooieRareZip, { alignment: 4, startTest: compactMidiWithTrackCountStart, fileDecompression: 'decompress' }),
+    },
     true,
   ),
 ];

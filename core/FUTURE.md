@@ -74,15 +74,14 @@ A legato note continues the previous note of its track. When the grouping puts t
 a legato note can follow a note of the other layer. Super Mario 64 and Mario Kart 64 have no legato notes, so the /slop
 grouping does not handle this yet. /slop
 
-## A faster search for Banjo-Tooie songs /slop
+## The Banjo-Tooie search as a fast profile /slop
 
 The compressed files of Banjo-Tooie have no magic word, so `compressedFiles(banjoTooieRareZip)` tries to decompress /slop
-data at each position of the ROM. The search takes about 2.4 seconds. The other games take less than 1 second. /slop
-The search runs on each ROM where no other profile finds songs. On those ROMs it can be much slower: 11 seconds on NBA /slop
-Live 2000, because much of its data decompresses for a long time before it is not valid. /slop
-Possible changes: /slop
-- Find the file table of the game, and decompress only the files in it. /slop
-- Stop the decompression early, when the first bytes of the output cannot be a compact MIDI header. /slop
+data at each position where DEFLATE data can start. It now has a start test: it decompresses only the first bytes, and /slop
+decompresses the file only if they can be a compact MIDI header. This changed the search on NBA Live 2000 from 11 /slop
+seconds to 0.7 seconds, and on Banjo-Tooie from 2.2 seconds to 1.6 seconds, with the same songs. /slop
+The search is still a slow profile, because 0.7 seconds on each ROM is much time. Possible changes: /slop
+- Find the file table of the game, and decompress only the files in it. Then it can be a fast profile. /slop
 
 ## Compressed files that a scan cannot find /slop
 

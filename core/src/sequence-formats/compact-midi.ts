@@ -31,12 +31,14 @@ export const compactMidi: StaticSequenceFormat = compactMidiFormat('compact-midi
 export const compactMidiWithTrackCount: StaticSequenceFormat = compactMidiFormat('compact-midi-track-count', {
   trackOffsetsAt: 8,
   ticksPerBeatAt: 0,
-  trackCount(data, at) {
-    if (at + 8 > data.length) return null;
-    const count = data.u32(at + 4);
-    return count === 0 || count > MAX_COUNTED_TRACKS || at + 8 + count * 4 > data.length ? null : count;
-  },
+  trackCount: countedTracks,
 });
+
+function countedTracks(data: ByteReader, at: number): number | null {
+  if (at + 8 > data.length) return null;
+  const count = data.u32(at + 4);
+  return count === 0 || count > MAX_COUNTED_TRACKS || at + 8 + count * 4 > data.length ? null : count;
+}
 
 interface Header {
   ticksPerBeat: number;
@@ -86,6 +88,18 @@ const LIBULTRA_TRACK_COUNT = 16;
 /** A header with a track count that is larger than this is not a real header. /slop */
 const MAX_COUNTED_TRACKS = 64;
 const MAX_TICKS_PER_BEAT = 0x7fff;
+
+/** The number of bytes that `isCompactMidiWithTrackCountStart` needs: the largest header. /slop */
+export const COMPACT_MIDI_WITH_TRACK_COUNT_START_LENGTH = 8 + MAX_COUNTED_TRACKS * 4;
+
+/**
+ * Gives true if the bytes can be the start of a `compactMidiWithTrackCount` sequence: the track count and the ticks /slop
+ * per beat are possible, and the first track starts immediately after the header. It does not read the tracks. /slop
+ * A scan for compressed files uses it, because it needs only the first decompressed bytes. /slop
+ */
+export function isCompactMidiWithTrackCountStart(bytes: Uint8Array): boolean {
+  return hasPossibleHeader(new ByteReader(bytes), 0, { trackOffsetsAt: 8, ticksPerBeatAt: 0, trackCount: countedTracks }, false);
+}
 /** The loop counter that repeats a loop forever. /slop */
 const FOREVER = 0xff;
 /** A track with more events than this is not a real track, for example a loop that does not end. /slop */
@@ -106,7 +120,8 @@ const CONTROLS = {
  * The first track must start immediately after the header, and all tracks must start in the data. /slop
  * The scan calls this test at each position of the ROM, so it does not make objects. /slop
  */
-function hasPossibleHeader(data: ByteReader, at: number, layout: HeaderLayout): boolean {
+/** With `wholeSequence` false, the data is only the start of the sequence, so the track offsets can be after its end. /slop */
+function hasPossibleHeader(data: ByteReader, at: number, layout: HeaderLayout, wholeSequence = true): boolean {
   const count = layout.trackCount(data, at);
   if (count === null) return false;
   const ticksPerBeat = data.u32(at + layout.ticksPerBeatAt);
@@ -116,7 +131,7 @@ function hasPossibleHeader(data: ByteReader, at: number, layout: HeaderLayout): 
   for (let track = 0; track < count; track++) {
     const offset = data.u32(at + layout.trackOffsetsAt + track * 4);
     if (offset === 0) continue;
-    if (offset < size || at + offset >= data.length) return false;
+    if (offset < size || (wholeSequence && at + offset >= data.length)) return false;
     first = Math.min(first, offset);
   }
   return first === size;

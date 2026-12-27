@@ -146,3 +146,35 @@ test('with a positions function, the finder tries only those positions', () => {
   assert.equal(songs.length, 1);
   assert.equal(calls.count, 3);
 });
+
+test("with 'decompress', the finder uses the scheme to decompress a file that passes the start test, and gives a short file to the test", () => {
+  const short = sequenceBytes([[0x00, 0x90, 0x3c, 0x64, 0x10, ...END]]);
+  const bytes = new Uint8Array(0x1000);
+  bytes.set([0x80, 0x37, 0x12, 0x40]);
+  bytes.set(rareFile(short), 0x400);
+  const startLengths: number[] = [];
+  const scheme: CompressionScheme = {
+    ...rareZip,
+    decompressInto(data, at, output) {
+      const decompressed = rareZip.decompress(data.subarray(at));
+      if (!decompressed.ok) return 0;
+      const count = Math.min(decompressed.value.bytes.length, output.length);
+      output.set(decompressed.value.bytes.subarray(0, count));
+      return count;
+    },
+  };
+  const startTest = {
+    length: 0x1000,
+    accepts: (start: Uint8Array) => {
+      startLengths.push(start.length);
+      return start.length > 0;
+    },
+  };
+  const finder = compressedFiles(scheme, { startTest, fileDecompression: 'decompress' });
+  const songs = expectSuccess(findSongs(loadRom(bytes), { format: compactMidi, finder })).value;
+  assert.deepEqual(
+    songs.map((found) => [found.name, found.sequences[0]!.container!.description]),
+    [['Song at 0x400', 'the rare-zip file at 0x400']],
+  );
+  assert.ok(startLengths.includes(short.length));
+});
