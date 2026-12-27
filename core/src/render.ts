@@ -121,6 +121,7 @@ function shiftEvent(event: SequenceEvent, toJoinedTick: (tick: number) => number
     case 'pitchBend':
       return { ...event, tick, amount: event.amount * bendScale, ...scaledRamp(event.rampLength, scale) };
     case 'instrument':
+    case 'coarseTune':
     case 'formatSpecific':
       return { ...event, tick };
   }

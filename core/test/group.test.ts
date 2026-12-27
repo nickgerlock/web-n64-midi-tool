@@ -66,6 +66,14 @@ test('puts notes with a different pitch bend that sound together on different tr
   assert.deepEqual(notesOf(result.tracks[1]!), [[5, 64]]);
 });
 
+test('puts drums with a different coarse tuning that sound together on different tracks', () => {
+  const tuned: SequenceEvent = { type: 'coarseTune', tick: 0, semitones: 2 };
+  const result = group(sequence({ percussion: true, events: [note(0, 36, 20)] }, { percussion: true, events: [tuned, note(5, 38)] }));
+  assert.equal(result.tracks.length, 2);
+  // A track writes the settings of a note at the start of the note. /slop
+  assert.deepEqual(result.tracks[1]!.events.filter((event) => event.type === 'coarseTune'), [{ ...tuned, tick: 5 }]);
+});
+
 test('gives a track the largest pitch bend range of its notes, and changes the bends to that range', () => {
   const result = group(
     sequence(

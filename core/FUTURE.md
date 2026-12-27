@@ -77,22 +77,43 @@ grouping does not handle this yet. /slop
 ## Drum tracks and their channels /slop
 
 Drum notes go on percussion tracks, and a song gets more than one percussion track only where one MIDI channel cannot /slop
-play its drums (for example, two tracks with a different reverb). The MIDI writer puts all percussion tracks on /slop
-channel 10, so in a MIDI file they share one channel again, and a warning tells about it. A player that gives each /slop
-track its own channel (for example, a future Nick64 player) plays them correctly. Possible change: put the extra /slop
-percussion tracks on other channels with a drum kit selected, which a SoundFont player can do but a General MIDI /slop
-player cannot. /slop
+play its drums (for example, two tracks with a different reverb). The first percussion track uses channel 10, and each /slop
+other one uses a free channel with the GS message "use for rhythm part", which FluidSynth obeys in its default mode. A /slop
+General MIDI player ignores the message and plays those tracks as melodic instruments. When the melodic tracks use all /slop
+other channels, the extra percussion tracks share channel 10, and a warning tells about it (25 of 152 songs of the 7 /slop
+local SNG games with drums). Not checked yet: other players (for example, the GS synth of Windows, and DAWs). /slop
 
 ## SNG settings that stay after a drum note /slop
 
-In the Snowboard Kids player, a drum note sets the instrument, the pan and the envelope of the channel, and they stay /slop
-after the drum. Nick64 gives the next ordinary note the settings of its track. Open questions: /slop
-- Pan: thousands of ordinary notes come after a drum with no pan command (Rocket: 3388). Find out if the later /slop
-  drivers keep the pan of the drum, or set the pan of the track again. /slop
-- Instrument: in Vigilante 8, 42 ordinary notes come after a drum with no instrument command. With the player code, they /slop
-  play the instrument of the drum. /slop
-- Transpose: Charlie Blast's Territory plays drums while a transpose is set (10 tracks). Find out if the driver /slop
-  transposes drums. A drum kit cannot, so Nick64 warns. /slop
+The drivers of the 7 local SNG games with drums do the same as the Snowboard Kids player (disassembly, 2026-12-27; /slop
+Charlie Blast's Territory, Rocket, Rugrats, Super Bowling, Tigger's Honey Hunt, Vigilante 8 and Vigilante 8: 2nd /slop
+Offense). In Charlie Blast's Territory (ROM offsets): /slop
+- 0x9E (0x2C624) sets the drum pointer of the channel to the drum table + index * 6. The index has 1 byte, or 2 bytes /slop
+  if the first byte is 0x80 or more. No local song uses 2 bytes, and Nick64 reads 1 byte. /slop
+- A note (0x2E00C) with a drum pointer reads the entry at pointer + note * 6: a u16 instrument, a u16 envelope /slop
+  index, the pan and the key. The driver writes the instrument and the pan / 2 into the channel, and loads the envelope. /slop
+  The key of the entry becomes the note. /slop
+- Then (0x2E13C) the driver adds the transpose (0x8D) to the note, except when 0x8E has set its flag. No code that /slop
+  the search found clears the flag. No local song uses 0x8E, and Nick64 does not know the command. /slop
+- An ordinary note uses the instrument and the pan of the channel, so it plays the instrument and the pan of the last /slop
+  drum until a command changes them. The envelope of the drum also stays. /slop
+
+Nick64 does this for the instrument and the pan: before the next ordinary note, the track gets an instrument change /slop
+and a pan change to the values of the last drum, unless a command of the track sets its own values first. Thousands of /slop
+ordinary notes come after a drum with no pan command (Rocket: 3388), and 42 in Vigilante 8 with no instrument command. /slop
+The envelope of the drum also stays, but Nick64 does not export envelopes yet. /slop
+
+The transpose changes the pitch of a drum, not the entry. Only Charlie Blast's Territory plays drums with a transpose /slop
+(348 drum notes). Nick64 puts the transpose on the percussion track as a coarse tune event, which the MIDI writer /slop
+writes as RPN 2 ("channel coarse tuning"). FluidSynth applies RPN 2 to all notes of the channel, also drums. Two /slop
+differences: the game adds the transpose when a note starts, but RPN 2 also changes the release of the drum before /slop
+it. Not checked yet: players other than FluidSynth. If a player ignores RPN 2, the kit can have a key for each pair /slop
+of a drum and a transpose. /slop
+
+Other differences between these drivers and the Nick64 reader: /slop
+- Only 0x60 is a rest. The reader makes all bytes from 0x60 to 0x7F rests. Top Gear Rally 2 has 245 notes above 0x60, /slop
+  and Mia Hamm Soccer 64 has 4. Their drivers are not checked yet. /slop
+- 0xA3 sets the transpose to a random value + a second byte before each note. The reader ignores it. /slop
 
 ## Konami tracks with their own tempo /slop
 

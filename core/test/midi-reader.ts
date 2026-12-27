@@ -9,7 +9,8 @@ export type ReadEvent =
   | { tick: number; kind: 'pitchBend'; channel: number; value: number }
   | { tick: number; kind: 'keyPressure'; channel: number; key: number; value: number }
   | { tick: number; kind: 'channelPressure'; channel: number; value: number }
-  | { tick: number; kind: 'meta'; type: number; data: number[] };
+  | { tick: number; kind: 'meta'; type: number; data: number[] }
+  | { tick: number; kind: 'sysex'; data: number[] };
 
 export interface ReadMidi {
   format: number;
@@ -75,6 +76,10 @@ export function readMidi(bytes: Uint8Array): ReadMidi {
           break;
         }
         case 0xf0: {
+          if (status === 0xf0) {
+            events.push({ tick, kind: 'sysex', data: [...cursor.slice(variableLength())] });
+            break;
+          }
           if (status !== 0xff) throw new Error(`unexpected status ${status}`);
           const type = cursor.u8();
           const length = variableLength();

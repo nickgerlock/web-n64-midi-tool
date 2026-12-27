@@ -17,7 +17,7 @@ import {
  *
  * A note goes on an extra track of its instrument when it cannot share a MIDI channel with the notes that sound with it: /slop
  * - A note on the same key sounds. This includes doubled notes: the same key at the same tick on two tracks. /slop
- * - A setting that applies to the full channel is different while the two notes sound: the pitch bend, or a control. /slop
+ * - A setting that applies to the full channel is different while the two notes sound: the pitch bend, the coarse tuning, or a control. /slop
  *   A note sounds until the sustain pedal of its track releases it, so a note that the pedal holds cannot share a /slop
  *   channel with a note that the pedal of another track does not hold. /slop
  *   A pan or a volume that does not change during a note is a value of that note, so it does not make an extra track. /slop
@@ -61,7 +61,7 @@ const ECHO_MIN_NOTES = 8;
 /** The part of the notes of an instrument that must have a copy at a delay, so that the delay is an echo. /slop */
 const ECHO_MIN_SHARE = 0.3;
 
-type StateKind = ControlName | 'pitchBend';
+type StateKind = ControlName | 'pitchBend' | 'coarseTune';
 const STATE_KINDS: readonly StateKind[] = [
   'volume',
   'pan',
@@ -73,9 +73,15 @@ const STATE_KINDS: readonly StateKind[] = [
   'vibratoDelay',
   'sustain',
   'pitchBend',
+  'coarseTune',
 ];
 
-/** A change of a control, or of the pitch bend. A pitch bend value is in semitones. /slop */
+/** The value of a kind of state before the first change on its track. /slop */
+function stateDefault(kind: StateKind): number {
+  return kind === 'pitchBend' || kind === 'coarseTune' ? 0 : CONTROL_DEFAULTS[kind];
+}
+
+/** A change of a control, of the pitch bend or of the coarse tuning. A pitch bend value is in semitones. /slop */
 interface Change {
   tick: number;
   value: number;
@@ -112,6 +118,7 @@ function sourceNotes(sequence: Sequence): SourceNote[] {
       const ramp = 'rampLength' in event && event.rampLength !== undefined ? { rampLength: event.rampLength } : {};
       if (event.type === 'control') state[event.control].push({ tick: event.tick, value: event.value, ...ramp });
       else if (event.type === 'pitchBend') state.pitchBend.push({ tick: event.tick, value: event.amount * pitchBendRange, ...ramp });
+      else if (event.type === 'coarseTune') state.coarseTune.push({ tick: event.tick, value: event.semitones });
       else if (event.type === 'instrument') {
         program = event.program;
         bank = event.bank;
@@ -257,7 +264,7 @@ function valueOf(note: SourceNote, kind: StateKind, tick: number): number {
     if (own !== undefined && (!change || change.tick <= note.note.tick)) return own;
   }
   if (change) return change.value;
-  return kind === 'pitchBend' ? 0 : CONTROL_DEFAULTS[kind];
+  return stateDefault(kind);
 }
 
 /** The last change at or before `tick`. /slop */
@@ -324,7 +331,7 @@ function laneTrack(lane: SourceNote[], name: string): Track {
   for (const { kind, change } of changes.sort((a, b) => a.change.tick - b.change.tick)) {
     const id = `${kind}:${change.tick}:${change.value}:${change.rampLength}`;
     if (written.has(id)) continue;
-    const previous = current.get(kind) ?? (kind === 'pitchBend' ? 0 : CONTROL_DEFAULTS[kind]);
+    const previous = current.get(kind) ?? stateDefault(kind);
     if (change.rampLength === undefined && change.value === previous) continue;
     written.add(id);
     current.set(kind, change.value);
@@ -332,7 +339,9 @@ function laneTrack(lane: SourceNote[], name: string): Track {
     stateEvents.push(
       kind === 'pitchBend'
         ? { type: 'pitchBend', tick: change.tick, amount: change.value / pitchBendRange, ...ramp }
-        : { type: 'control', tick: change.tick, control: kind, value: change.value, ...ramp },
+        : kind === 'coarseTune'
+          ? { type: 'coarseTune', tick: change.tick, semitones: change.value }
+          : { type: 'control', tick: change.tick, control: kind, value: change.value, ...ramp },
     );
   }
 

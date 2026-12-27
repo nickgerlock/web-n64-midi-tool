@@ -72,8 +72,9 @@ const KEY_OFFSET = 12;
 const DRUM_ENTRY_SIZE = 6;
 /**
  * A drum note goes on a percussion track. Its key is DRUM_KEY_BASE + the index of its entry in the drum table of the /slop
- * song. A drum kit for the song must give each key the instrument, the key and the envelope of the entry. The pan of the /slop
- * entry is a value of the note, so the kit must not pan. /slop
+ * song. A drum kit for the song must give each key the instrument, the key and the envelope of the entry. The instrument /slop
+ * is a u16 at the start of the entry. In the binary variant it is an index in the instrument table, as for 0x81. The pan /slop
+ * of the entry is a value of the note, so the kit must not pan. /slop
  */
 const DRUM_KEY_BASE = 36;
 /** The loop start argument that we see in all test games. /slop */
@@ -276,7 +277,8 @@ function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
     });
     const range = ranges[index]!;
     const pitchBendRange = range !== DEFAULT_PITCH_BEND_RANGE && { pitchBendRange: range };
-    const melodic = music.filter((event): event is SequenceEvent => event.type !== 'drumNote');
+    // The keys of ordinary notes already have the transpose, so only the percussion track has the coarse tune events. /slop
+    const melodic = music.filter((event): event is SequenceEvent => event.type !== 'drumNote' && event.type !== 'coarseTune');
     const drums = drumTrack(music);
     if (melodic.length > 0 && (!drums || melodic.some((event) => event.type === 'note' || event.type === 'formatSpecific'))) tracks.push({ ...pitchBendRange, events: melodic });
     if (drums) tracks.push({ percussion: true, ...pitchBendRange, events: drums });
@@ -293,13 +295,13 @@ function decode(data: ByteReader, restNote: SngRestNote): Result<Decoded> {
 
 /**
  * The events of the percussion track of a track: its drum notes, and the settings of the channel that change how they /slop
- * sound (controls and pitch bends). Undefined if the track has no drum notes. /slop
+ * sound (controls, pitch bends and the transpose as coarse tune events). Undefined if the track has no drum notes. /slop
  */
 function drumTrack(events: (SequenceEvent | DrumNote)[]): SequenceEvent[] | undefined {
   if (!events.some((event) => event.type === 'drumNote')) return undefined;
   return events.flatMap((event): SequenceEvent[] => {
     if (event.type === 'drumNote') return [{ ...event, type: 'note' }];
-    return event.type === 'control' || event.type === 'pitchBend' ? [event] : [];
+    return event.type === 'control' || event.type === 'pitchBend' || event.type === 'coarseTune' ? [event] : [];
   });
 }
 
@@ -446,6 +448,15 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
   let endRelease = 0;
   let transpose = 0;
   let drumStart: number | undefined;
+  /** The pan of the channel in the game. A pan command or a drum note sets it. /slop */
+  let channelPan: number | undefined;
+  /** The value of the last pan event of the track. /slop */
+  let writtenPan: number | undefined;
+  /**
+   * The transpose of the last coarse tune event of the track. Only drums use these events. At the loop start it is not /slop
+   * known, because a repeat of the loop continues with the transpose of the loop end. /slop
+   */
+  let drumTranspose: number | undefined = 0;
 
   /** In the binary variant, an instrument number is an index in the instrument table of the song. /slop */
   const lookUpInstrument = (index: number) => {
@@ -489,15 +500,26 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
           const entry = header.drumTable + index * DRUM_ENTRY_SIZE;
           // The kit needs the full entry, so an entry after the end of the data is an error. /slop
           data.u8(entry + DRUM_ENTRY_SIZE - 1);
+          // The driver writes the instrument and the pan of the drum into the channel, and the next ordinary notes use them. /slop
+          instrument = lookUpInstrument(data.u16(entry));
+          channelPan = data.u8(entry + 4) >> 1;
           if (DRUM_KEY_BASE + index > 0x7f) {
             // [COPY] [USER-FACING] /slop
             warnings.add(`${name}: the drum at tick ${tick} has the index ${index} in the drum table, which is too large for a MIDI key. The note is not in the MIDI.`);
           } else {
-            // [COPY] [USER-FACING] /slop
-            if (transpose !== 0) warnings.add(`${name}: a drum plays with a transpose of ${transpose} semitones. A drum kit plays its drums without the transpose.`);
+            // The driver adds the transpose to the key of the entry, so the drum sounds higher or lower. A key of a kit /slop
+            // selects a drum, so the transpose goes on the channel. /slop
+            if (transpose !== drumTranspose) {
+              events.push({ type: 'coarseTune', tick, semitones: transpose });
+              drumTranspose = transpose;
+            }
             events.push({ type: 'drumNote', tick, length, key: DRUM_KEY_BASE + index, velocity, pan: data.u8(entry + 4) >> 1 });
           }
         } else {
+          if (channelPan !== undefined && channelPan !== writtenPan) {
+            events.push({ type: 'control', tick, control: 'pan', value: channelPan });
+            writtenPan = channelPan;
+          }
           setInstrument(instrument ?? 0);
           events.push({ type: 'note', tick, length, key: command + KEY_OFFSET + transpose, velocity });
         }
@@ -555,6 +577,7 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
         // [COPY] [USER-FACING] /slop
         if (count !== LOOP_FOREVER) warnings.add(`${name}: it has a loop start with the count ${hex(count)}, which is not known. The loop repeats forever.`);
         loopStart = tick;
+        drumTranspose = undefined;
         break;
       }
       case 0x99:
@@ -584,6 +607,7 @@ function readTrack(context: Context, offset: number, name: string): Result<ReadT
           const control = CONTROL_COMMANDS[command as keyof typeof CONTROL_COMMANDS];
           const value = cursor.u8();
           events.push({ type: 'control', tick, control, value: control === 'pan' ? value >> 1 : Math.min(value, 0x7f) });
+          if (control === 'pan') channelPan = writtenPan = value >> 1;
         } else if (command in OTHER_COMMANDS) {
           const { name: commandName, size } = OTHER_COMMANDS[command as keyof typeof OTHER_COMMANDS];
           other(command, commandName, size);

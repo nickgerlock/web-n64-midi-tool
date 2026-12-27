@@ -17,17 +17,21 @@ const CONTROLLER_NUMBERS = {
 } as const satisfies Record<ControlName, number>;
 
 const DEFAULT_BEATS_PER_MINUTE = 120;
+const RPN_PITCH_BEND_RANGE = 0;
+/** The value of this RPN is 64 + the change of pitch in semitones. /slop */
+const RPN_COARSE_TUNE = 2;
 const PERCUSSION_CHANNEL = 9;
 const MAX_TICKS_PER_BEAT = 0x7fff;
 /** A tempo or pitch bend ramp has this number of steps in each beat. /slop */
 const RAMP_STEPS_PER_BEAT = 32;
 
 /**
- * The order of events that have the same tick: the track name first, then note-offs, then restored values, then pitch bend and legato /slop
+ * The order of events that have the same tick: the track name first, then the message that makes a channel a drum /slop
+ * channel (a synth resets the channel when it gets it), then note-offs, then restored values, then pitch bend and legato /slop
  * changes (they must come before the notes that they change), then all other events. Last, the note-offs of notes that /slop
  * a legato note continues: a synth connects the two notes only if the second note starts before the first note stops. /slop
  */
-const EVENT_PRIORITY = { trackName: 0, noteOff: 1, restore: 2, setup: 3, normal: 4, legatoNoteOff: 5 } as const satisfies Record<string, number>;
+const EVENT_PRIORITY = { trackName: 0, channelType: 1, noteOff: 2, restore: 3, setup: 4, normal: 5, legatoNoteOff: 6 } as const satisfies Record<string, number>;
 
 /** The MIDI controller for legato (a footswitch): when it is on, a synth connects the notes that overlap. /slop */
 const LEGATO_CONTROLLER = 68;
@@ -86,15 +90,27 @@ export function writeMidi(sequence: Sequence): Result<Uint8Array> {
 }
 
 /**
- * Gives each track a MIDI channel. Percussion tracks use channel 10 (number 9), so they all share it. /slop
- * The other tracks use the other 15 channels in sequence. If there are more than 15, they share channels. /slop
+ * Gives each track a MIDI channel. The melodic tracks use the 15 channels that are not channel 10 (number 9), in /slop
+ * sequence. If there are more than 15, they share channels. /slop
+ * The first percussion track uses channel 10, so a General MIDI player plays a song with one percussion track /slop
+ * correctly. Each other percussion track uses a channel that no melodic track uses, and makes it a drum channel (see /slop
+ * `drumChannelMessage`). If no channel is free, it shares channel 10. /slop
  */
 function assignChannels(tracks: Track[], warnings: WarningList): number[] {
   const melodicChannels = Array.from({ length: 16 }, (_, channel) => channel).filter((c) => c !== PERCUSSION_CHANNEL);
-  let melodicCount = 0;
-  const channels = tracks.map((track) =>
-    track.percussion ? PERCUSSION_CHANNEL : melodicChannels[melodicCount++ % melodicChannels.length]!,
-  );
+  const melodicCount = tracks.filter((track) => !track.percussion).length;
+  const freeChannels = melodicChannels.slice(Math.min(melodicCount, melodicChannels.length));
+  let melodicIndex = 0;
+  let percussionIndex = 0;
+  let sharedPercussion = 0;
+  const channels = tracks.map((track) => {
+    if (!track.percussion) return melodicChannels[melodicIndex++ % melodicChannels.length]!;
+    const extra = percussionIndex++ - 1;
+    if (extra < 0) return PERCUSSION_CHANNEL;
+    if (extra < freeChannels.length) return freeChannels[extra]!;
+    sharedPercussion++;
+    return PERCUSSION_CHANNEL;
+  });
   if (melodicCount > melodicChannels.length) {
     // [COPY] [USER-FACING] /slop
     warnings.add(
@@ -102,10 +118,9 @@ function assignChannels(tracks: Track[], warnings: WarningList): number[] {
         `(channel 10 is for drums). Some tracks share a channel, so they can change the instruments and controls of each other.`,
     );
   }
-  const percussionCount = tracks.length - melodicCount;
-  if (percussionCount > 1) {
+  if (sharedPercussion > 0) {
     // [COPY] [USER-FACING] /slop
-    warnings.add(`${percussionCount} percussion tracks share channel 10, so they can change the controls of each other.`);
+    warnings.add(`${sharedPercussion + 1} percussion tracks share channel 10, because no other channel is free. They can change the controls of each other.`);
   }
   return channels;
 }
@@ -149,6 +164,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
   };
 
   if (track.name) events.add(0, metaEvent(0x03, [...new TextEncoder().encode(track.name)]), EVENT_PRIORITY.trackName);
+  if (track.percussion && channel !== PERCUSSION_CHANNEL) events.add(0, drumChannelMessage(channel), EVENT_PRIORITY.channelType);
   const bendRange = clamp(track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE, 0, 127, 'pitch bend range');
 
   const sorted = [...track.events].sort((a, b) => a.tick - b.tick);
@@ -223,6 +239,9 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
         events.add(end, [0x80 | channel, event.key, 0x40], continued ? EVENT_PRIORITY.legatoNoteOff : EVENT_PRIORITY.noteOff);
         break;
       }
+      case 'coarseTune':
+        writeRegisteredParameter(events, event.tick, channel, RPN_COARSE_TUNE, 64 + clamp(event.semitones, -64, 63, 'coarse tuning'));
+        break;
       case 'formatSpecific':
         break;
     }
@@ -409,10 +428,29 @@ function valueAt(changes: { tick: number; value: number }[], tick: number): numb
   return value;
 }
 
-/** Sets the pitch bend range of a channel with RPN 0, then deselects the RPN. /slop */
+/**
+ * The Roland GS message "use for rhythm part" (a SysEx event), which makes `channel` a drum channel. /slop
+ * FluidSynth obeys it in its default bank select mode ("gs"), and then uses the drum bank 128 of the SoundFont on the /slop
+ * channel. A General MIDI player ignores it and plays the drums as melodic instruments. /slop
+ */
+function drumChannelMessage(channel: number): number[] {
+  // The address gives the part, and parts are not in the order of the channels: part 0 is channel 10 (number 9). /slop
+  const part = channel === PERCUSSION_CHANNEL ? 0 : channel < PERCUSSION_CHANNEL ? channel + 1 : channel;
+  const body = [0x40, 0x10 | part, 0x15, 0x01];
+  const checksum = (0x80 - (body.reduce((sum, byte) => sum + byte, 0) % 0x80)) % 0x80;
+  const data = [0x41, 0x10, 0x42, 0x12, ...body, checksum, 0xf7];
+  return [0xf0, ...variableLength(data.length), ...data];
+}
+
+/** Sets the pitch bend range of a channel with RPN 0. /slop */
 function writePitchBendRange(events: EventList, channel: number, semitones: number): void {
-  for (const [controller, value] of [[101, 0], [100, 0], [6, semitones], [38, 0], [101, 127], [100, 127]] as const) {
-    events.add(0, [0xb0 | channel, controller, value], EVENT_PRIORITY.setup);
+  writeRegisteredParameter(events, 0, channel, RPN_PITCH_BEND_RANGE, semitones);
+}
+
+/** Sets a registered parameter (RPN) of a channel to `value`, with a data entry LSB of 0, then deselects the RPN. /slop */
+function writeRegisteredParameter(events: EventList, tick: number, channel: number, parameter: number, value: number): void {
+  for (const [controller, data] of [[101, 0], [100, parameter], [6, value], [38, 0], [101, 127], [100, 127]] as const) {
+    events.add(tick, [0xb0 | channel, controller, data], EVENT_PRIORITY.setup);
   }
 }
 

@@ -30,7 +30,7 @@ export interface Track {
 }
 
 /** One event on a track. The `type` field shows the kind of event. /slop */
-export type SequenceEvent = NoteEvent | InstrumentEvent | ControlEvent | PitchBendEvent | FormatSpecificEvent;
+export type SequenceEvent = NoteEvent | InstrumentEvent | ControlEvent | PitchBendEvent | CoarseTuneEvent | FormatSpecificEvent;
 
 /** One note. /slop */
 export interface NoteEvent {
@@ -134,6 +134,18 @@ export interface PitchBendEvent {
    * immediately. /slop
    */
   rampLength?: number;
+}
+
+/**
+ * A change of the tuning of the full channel, in semitones (MIDI RPN 2, "channel coarse tuning"). All notes of the /slop
+ * channel sound this number of semitones higher, also on a percussion track, where a key selects a drum and cannot /slop
+ * change its pitch. Before the first change, the value is 0. /slop
+ */
+export interface CoarseTuneEvent {
+  type: 'coarseTune';
+  tick: number;
+  /** The change of pitch, from -64 to 63 semitones. /slop */
+  semitones: number;
 }
 
 /**

@@ -94,9 +94,22 @@ test('warns when tracks must share channels', () => {
   assert.match(warnings[0]!, /16 tracks need a channel, but MIDI has only 15/);
 });
 
-test('warns when percussion tracks share channel 10', () => {
-  const { warnings } = expectSuccess(writeMidi(sequence([track([], { percussion: true }), track([], { percussion: true })])));
-  assert.deepEqual(warnings, ['2 percussion tracks share channel 10, so they can change the controls of each other.']);
+test('puts the other percussion tracks on free channels, and makes them drum channels with a GS message', () => {
+  const drums = () => track([note(0, 10)], { percussion: true });
+  const { value, warnings } = expectSuccess(writeMidi(sequence([drums(), track([note(0, 10)]), drums()])));
+  assert.deepEqual(warnings, []);
+  const midi = readMidi(value);
+  const channels = midi.tracks.slice(1).map((events) => (musicEvents(events).find((e) => e.kind === 'noteOn') as { channel: number }).channel);
+  assert.deepEqual(channels, [9, 0, 1]);
+  assert.deepEqual(midi.tracks[1]!.filter((e) => e.kind === 'sysex'), []);
+  // Channel 2 (number 1) is part 2. The checksum makes the sum of the address, the data and the checksum a multiple of 128. /slop
+  assert.deepEqual(midi.tracks[3]!.filter((e) => e.kind === 'sysex'), [{ tick: 0, kind: 'sysex', data: [0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x15, 0x01, 0x18, 0xf7] }]);
+});
+
+test('warns when percussion tracks share channel 10 because no other channel is free', () => {
+  const tracks = [...Array.from({ length: 14 }, () => track([])), ...Array.from({ length: 3 }, () => track([], { percussion: true }))];
+  const { warnings } = expectSuccess(writeMidi(sequence(tracks)));
+  assert.deepEqual(warnings, ['2 percussion tracks share channel 10, because no other channel is free. They can change the controls of each other.']);
 });
 
 test('stops a note before the next note on the same key starts at the same tick', () => {
@@ -154,6 +167,13 @@ test('starts each track with its pitch bend range', () => {
       .map((e) => [e.controller, e.value]);
   assert.deepEqual(range(midi.tracks[1]!), [[101, 0], [100, 0], [6, 12], [38, 0], [101, 127], [100, 127]]);
   assert.deepEqual(range(midi.tracks[2]!)[2], [6, 2]);
+});
+
+test('writes a coarse tune change as RPN 2, with 64 for no change, before the note at the same tick', () => {
+  const events: SequenceEvent[] = [{ type: 'coarseTune', tick: 480, semitones: -3 }, note(480, 10)];
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(events, { percussion: true })]))).value);
+  const atTick = midi.tracks[1]!.filter((e) => e.tick === 480 && e.kind !== 'meta').map((e) => (e.kind === 'control' ? [e.controller, e.value] : e.kind));
+  assert.deepEqual(atTick, [[101, 0], [100, 2], [6, 61], [38, 0], [101, 127], [100, 127], 'noteOn']);
 });
 
 test('writes pitch bends as 14-bit values', () => {

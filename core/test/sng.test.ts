@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ByteReader } from '../src/bytes.ts';
 import { isSngStart, SNG_START_LENGTH, sng } from '../src/sequence-formats/sng.ts';
-import type { SequenceEvent } from '../src/song.ts';
+import type { SequenceEvent, Track } from '../src/song.ts';
 import { expectSuccess } from './expect-success.ts';
 import { binarySng, hexenSng, oldSng } from './sng-bytes.ts';
 
@@ -197,12 +197,15 @@ test('puts drum notes on a percussion track, with a key for each entry of the dr
   assert.deepEqual(sequence.tempo, [{ tick: 0, beatsPerMinute: 100 }]);
   // The volume (0xA6) applies to the channel, so it is also on the percussion track. The pan of each drum is from its /slop
   // entry. The instrument, the key and the envelope of the entry are for the drum kit. /slop
+  // The last drum leaves its instrument (index 2, so 42) and its pan on the channel, so the note at tick 48 uses them. /slop
   assert.deepEqual(sequence.tracks, [
     {
       events: [
         { type: 'control', tick: 0, control: 'volume', value: 0x50 },
         { type: 'instrument', tick: 0, program: 40 },
         { type: 'note', tick: 0, length: 16, key: 60, velocity: 100 },
+        { type: 'control', tick: 48, control: 'pan', value: 96 },
+        { type: 'instrument', tick: 48, program: 42 },
         { type: 'note', tick: 48, length: 16, key: 60, velocity: 100 },
       ],
     },
@@ -212,8 +215,43 @@ test('puts drum notes on a percussion track, with a key for each entry of the dr
         { type: 'control', tick: 0, control: 'volume', value: 0x50 },
         { type: 'note', tick: 16, length: 16, key: 36, velocity: 100, pan: 16 },
         { type: 'note', tick: 32, length: 16, key: 37, velocity: 100, pan: 96 },
+        { type: 'control', tick: 48, control: 'pan', value: 96 },
       ],
     },
+  ]);
+});
+
+test('lets a command of the track replace the instrument and the pan of a drum', () => {
+  const data = binarySng({
+    instruments: [40, 41],
+    master: [0x85, 0x64, 0x80],
+    drums: [0, 0x01, 0, 0, 0x20, 0x24],
+    tracks: [[0x81, 0x00, 0x9c, 0x80, 0x9e, 0x00, 0x00, 0x64, 0x10, 0x9f, 0x81, 0x00, 0x9c, 0x80, 0x30, 0x64, 0x10, 0x80]],
+  });
+  const { value: sequence } = expectSuccess(sng.parse(data, { restNote: 0x60 }));
+  assert.deepEqual(sequence.tracks[0]!.events, [
+    { type: 'control', tick: 0, control: 'pan', value: 64 },
+    { type: 'control', tick: 16, control: 'pan', value: 64 },
+    { type: 'instrument', tick: 16, program: 40 },
+    { type: 'note', tick: 16, length: 16, key: 60, velocity: 100 },
+  ]);
+});
+
+test('puts the transpose of a drum on its percussion track as a coarse tune, and writes it again at the loop start', () => {
+  const data = binarySng({
+    instruments: [40],
+    master: [0x85, 0x64, 0x80],
+    drums: [0, 0x00, 0, 0, 0x80, 0x24],
+    tracks: [[0x8d, 0x03, 0x30, 0x64, 0x10, 0x9e, 0x00, 0x00, 0x64, 0x10, 0x95, 0xff, 0x00, 0x64, 0x10, 0x96]],
+  });
+  const { value: sequence, warnings } = expectSuccess(sng.parse(data, { restNote: 0x60 }));
+  assert.deepEqual(warnings, []);
+  const tunes = (track: Track) => track.events.filter((event) => event.type === 'coarseTune');
+  assert.deepEqual(tunes(sequence.tracks[0]!), []);
+  assert.deepEqual(notes(sequence.tracks[0]!.events), [[0, 63, 16, 100]]);
+  assert.deepEqual(tunes(sequence.tracks[1]!), [
+    { type: 'coarseTune', tick: 16, semitones: 3 },
+    { type: 'coarseTune', tick: 32, semitones: 3 },
   ]);
 });
 
