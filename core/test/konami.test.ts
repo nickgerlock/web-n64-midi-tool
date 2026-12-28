@@ -167,14 +167,14 @@ test('keeps tracks in one sequence if their tempos only drift, and splits tracks
     { tick: 0, beatsPerMinute: 120 },
     { tick: 48, beatsPerMinute: 100 },
   ]);
-  const slow = [0xd0, 60, 0x30, 192, 127, 100, 0xff];
+  const slow = [0xd0, 70, 0x30, 192, 127, 100, 0xff];
   const far = expectSuccess(konami.parse(plainSequence([[0xd0, 120, 0x30, 192, 127, 100, 0xff], slow]), undefined));
   assert.deepEqual(far.warnings, []);
   assert.deepEqual(
     far.value.tempoParts?.map((part) => ({ tempo: part.tempo, tracks: part.tracks.map((track) => track.name) })),
     [
       { tempo: [{ tick: 0, beatsPerMinute: 120 }], tracks: ['Track 1'] },
-      { tempo: [{ tick: 0, beatsPerMinute: 60 }], tracks: ['Track 2'] },
+      { tempo: [{ tick: 0, beatsPerMinute: 70 }], tracks: ['Track 2'] },
     ],
   );
   assert.deepEqual(far.value.tracks.map((track) => track.name), ['Track 1', 'Track 2']);
@@ -197,12 +197,20 @@ test('starts the tempo at 128, as the driver does, when a track sets no tempo at
   ]);
 });
 
-test('moves the notes of a track that drifts to the ticks of the first track of its tempo part', () => {
-  // Track 2 is written at half the ticks: 48 ticks at tempo 50 take as long as 96 ticks at tempo 100. Then both play /slop
-  // at tempo 64, so the second note of Track 2 plays at tick 96 of Track 1. /slop
+test('stretches the notes of a track at half the tempo to the ticks of the first track of its tempo part', () => {
+  // Track 2 is written at half the ticks: 48 ticks at tempo 50 take as long as 96 ticks at tempo 100. /slop
+  const first = [0xd0, 100, 0x30, 96, 127, 100, 0x30, 96, 127, 100, 0xff];
+  const halfTime = [0xd0, 50, 0x32, 48, 127, 100, 0x32, 48, 127, 100, 0xff];
+  const parsed = expectSuccess(konami.parse(plainSequence([first, halfTime]), undefined));
+  assert.equal(parsed.value.tempoParts, undefined);
+  assert.deepEqual(notes(parsed.value, 'Track 2').map((note) => [note.tick, note.length]), [[0, 94], [96, 93]]);
+  assert.deepEqual(parsed.warnings, [
+    'Track 2: in the game, its tempo is 1/2 of the tempo of Track 1. Its notes are stretched to the ticks of Track 1, so that they play at their correct times.',
+  ]);
+});
+
+test('splits a track that plays at half the tempo for only a part of the song', () => {
   const first = [0xd0, 100, 0x30, 96, 127, 100, 0xd0, 64, 0x30, 48, 127, 100, 0xff];
   const halfTime = [0xd0, 50, 0x32, 48, 127, 100, 0xd0, 64, 0x32, 48, 127, 100, 0xff];
-  const sequence = parse(plainSequence([first, halfTime]));
-  assert.equal(sequence.tempoParts, undefined);
-  assert.deepEqual(notes(sequence, 'Track 2').map((note) => note.tick), [0, 96]);
+  assert.equal(parse(plainSequence([first, halfTime])).tempoParts?.length, 2);
 });

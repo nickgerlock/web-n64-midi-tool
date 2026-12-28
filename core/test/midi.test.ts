@@ -144,6 +144,39 @@ test('moves notes outside the MIDI key range by whole octaves, and warns', () =>
   assert.deepEqual(warnings, ['Track 1: some notes had keys that were not from 0 to 127, so the writer moved them by whole octaves into that range.']);
 });
 
+test('moves a melodic track by whole octaves into the key range, and tunes the channel back with RPN 2', () => {
+  // An octave doubling below key 0, as in Hexen: the two notes must stay on different keys. /slop
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, -4), note(0, 10, 8)])])));
+  const events = readMidi(bytes).tracks[1]!.filter((e) => e.kind !== 'meta');
+  assert.deepEqual(
+    events.filter((e) => e.kind === 'control').map((e) => (e.kind === 'control' ? [e.tick, e.controller, e.value] : [])),
+    [
+      // RPN 2 (coarse tuning): 64 - 12. /slop
+      [0, 101, 0], [0, 100, 2], [0, 6, 52], [0, 38, 0], [0, 101, 127], [0, 100, 127],
+      // RPN 0 (pitch bend range): 2 semitones. /slop
+      [0, 101, 0], [0, 100, 0], [0, 6, 2], [0, 38, 0], [0, 101, 127], [0, 100, 127],
+    ],
+  );
+  assert.deepEqual(events.filter((e) => e.kind === 'noteOn').map((e) => (e as { key: number }).key), [8, 20]);
+  assert.deepEqual(warnings, [
+    'Track 1: its keys go from -4 to 8, but MIDI keys go from 0 to 127. Thus the keys move 1 octave up, and the channel is tuned 1 octave down (RPN 2), so that the notes sound as in the game. A synthesizer that ignores RPN 2 plays them 1 octave too high.',
+  ]);
+});
+
+test('adds the octaves of the move to the coarse tune changes of the track', () => {
+  const events: SequenceEvent[] = [note(0, 10, 130), { type: 'coarseTune', tick: 0, semitones: 2 }, note(20, 10, 60)];
+  const midi = readMidi(expectSuccess(writeMidi(sequence([track(events)]))).value);
+  const dataEntries = midi.tracks[1]!.filter((e) => e.kind === 'control' && e.controller === 6).map((e) => (e as { value: number }).value);
+  // The keys move 1 octave down, so the coarse tuning is 64 + 2 + 12. Then the pitch bend range (2). /slop
+  assert.deepEqual(dataEntries, [64 + 2 + 12, 2]);
+});
+
+test('moves each note of a percussion track by itself, because a key selects a drum', () => {
+  const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, -2), note(20, 10, 40)], { percussion: true })])));
+  assert.deepEqual(musicEvents(readMidi(bytes).tracks[1]!).filter((e) => e.kind === 'noteOn').map((e) => (e as { key: number }).key), [10, 40]);
+  assert.deepEqual(warnings, ['Track 1: some notes had keys that were not from 0 to 127, so the writer moved them by whole octaves into that range.']);
+});
+
 test('changes a velocity of 0 to 1', () => {
   const { value: bytes, warnings } = expectSuccess(writeMidi(sequence([track([note(0, 10, 60, { velocity: 0 })])])));
   assert.deepEqual(musicEvents(readMidi(bytes).tracks[1]!)[0], { tick: 0, kind: 'noteOn', channel: 0, key: 60, velocity: 1 });

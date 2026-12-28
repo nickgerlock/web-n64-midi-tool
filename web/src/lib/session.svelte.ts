@@ -11,7 +11,8 @@ import { makeZip } from './zip.ts';
 import { readHeader, guessGame, matchChecksum, findSfxEntry, type RomHeader } from './rom.ts';
 import { describeFormat, visibleOptions } from './formats.ts';
 import type { Commands, ExportKind, ExportOptions, ExportedFile, GameEntry, SongStats } from './protocol.ts';
-import type { Nick64Commands, Nick64Listing, Nick64Options } from './nick64-protocol.ts';
+import { INFO_FILE, type Nick64Commands, type Nick64Listing, type Nick64Options } from './nick64-protocol.ts';
+import { NOTES_HEADING } from '../../../core/src/info.ts';
 
 export interface Rom {
   name: string;
@@ -52,6 +53,19 @@ export interface OptionValues extends ExportOptions {
 const hex = (i: number) => i.toString(16).toUpperCase().padStart(2, '0');
 /** 26 -> "26 (0x1A)": decimal, then hex. */
 export const songNumber = (i: number) => `${i} (0x${hex(i)})`;
+/** The files of one exported row, and the messages of the export, one for each line. /slop */
+type RowExport = { files: ExportedFile[]; messages: string[] };
+
+/**
+ * The text of the info file of a zip of many rows: the messages of each row, which tell what the export changed. /slop
+ */
+function exportNotes(entries: { label: string; messages: string[] }[]): string {
+  // [COPY] [USER-FACING] /slop
+  const lines = [NOTES_HEADING];
+  for (const { label, messages } of entries) lines.push('', label, ...messages.map((message) => `  - ${message}`));
+  return `${lines.join('\n')}\n`;
+}
+
 const rowLabel = (s: Song) => `${s.source === 'sfx' ? 'SFX ' : 'Song '}${songNumber(s.index)}`;
 const romBaseName = (name: string) => safeName(name.replace(/\.[^.]*$/, ''));
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim();
@@ -382,32 +396,33 @@ export class Session {
   // Export
   // -------------------------------------------------------------------------
 
-  async #exportNick64Song(s: Song, kind: ExportKind): Promise<ExportedFile[]> {
+  async #exportNick64Song(s: Song, kind: ExportKind): Promise<RowExport> {
     const options = { ...this.nick64Options, loopCount: Math.max(1, Number(this.nick64Options.loopCount) || 1) };
     try {
       const res = await this.#nick64.call('exportSong', { index: s.index, kind, options });
-      if (res.messages.trim()) {
-        this.log(res.messages.trim().split('\n').map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'warn');
-      }
-      return res.files;
+      return { files: res.files, messages: this.#logMessages(s, res.messages) };
     } catch (err) {
       this.log((err as Error).message.split('\n').map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'error');
-      return [];
+      return { files: [], messages: [] };
     }
   }
 
+  /** Writes the messages of the export of a row to the log, and gives them as a list. /slop */
+  #logMessages(s: Song, messages: string): string[] {
+    const lines = messages.trim() ? messages.trim().split('\n') : [];
+    if (lines.length) this.log(lines.map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'warn');
+    return lines;
+  }
+
   /** Exports one row; on a crash, restarts the engine and reloads the ROM. */
-  async #exportSong(s: Song, kind: ExportKind, retried = false): Promise<ExportedFile[]> {
+  async #exportSong(s: Song, kind: ExportKind, retried = false): Promise<RowExport> {
     if (this.engineChoice === 'nick64') return this.#exportNick64Song(s, kind);
     const gameIndex = s.source === 'sfx' ? this.sfxIndex : this.gameIndex;
     try {
       const res = await this.#engine.call('exportSong', {
         gameIndex, index: s.index, kind, options: this.#optionsFor(gameIndex),
       });
-      if (res.messages.trim()) {
-        this.log(res.messages.trim().split('\n').map((m) => `${rowLabel(s)}: ${m}`).join('\n'), 'warn');
-      }
-      return res.files;
+      return { files: res.files, messages: this.#logMessages(s, res.messages) };
     } catch (err) {
       if (!(err instanceof EngineError)) throw err;
       // The worker was restarted under this request (a background read crashed): try again once.
@@ -418,12 +433,12 @@ export class Session {
       }
       if (!err.fatal) {
         this.log(`${rowLabel(s)}: ${err.message}`, 'error');
-        return [];
+        return { files: [], messages: [] };
       }
       this.log(`${rowLabel(s)} crashed the converter (${err.message}); restarting it.`, 'error');
       await this.#engine.restart();
       await this.#reloadRom();
-      return [];
+      return { files: [], messages: [] };
     }
   }
 
@@ -431,7 +446,7 @@ export class Session {
     if (this.busy) return;
     this.busy = true;
     try {
-      const files = await this.#exportSong(s, kind);
+      const { files } = await this.#exportSong(s, kind);
       if (!files.length) {
         this.log(`${rowLabel(s)}: nothing was exported.`, 'warn');
       } else if (files.length === 1) {
@@ -450,17 +465,20 @@ export class Session {
     this.busy = true;
     const rows = this.songs.slice();
     const all: ExportedFile[] = [];
+    const notes: { label: string; messages: string[] }[] = [];
     let empty = 0;
     try {
       for (let i = 0; i < rows.length; i++) {
         this.progress = { done: i, total: rows.length };
-        const files = await this.#exportSong(rows[i], kind);
+        const { files, messages } = await this.#exportSong(rows[i], kind);
         if (!files.length) empty++;
         for (const f of files) {
           const name = f.folder ? `${f.folder}/${f.name}` : f.name;
           all.push({ ...f, name: rows[i].source === 'sfx' ? `SFX/${name}` : name });
         }
+        if (messages.length) notes.push({ label: files[0] ? (files[0].folder ?? files[0].name) : rowLabel(rows[i]), messages });
       }
+      if (notes.length) all.push({ name: INFO_FILE, data: new TextEncoder().encode(exportNotes(notes)) });
       this.progress = { done: rows.length, total: rows.length };
       if (!all.length) {
         this.log('Nothing was exported.', 'warn');

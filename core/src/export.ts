@@ -1,4 +1,5 @@
 import { groupByInstrument } from './group.ts';
+import { NOTES_HEADING } from './info.ts';
 import { DEFAULT_BEATS_PER_MINUTE, writeMidi } from './midi.ts';
 import { renderSong } from './render.ts';
 import { failure, success, type Result } from './result.ts';
@@ -58,15 +59,18 @@ export function exportMidiFiles(song: Song, options: MidiExportOptions = {}): Re
 
 /**
  * Gives the text of the info file for the MIDI files of a song with tempo parts (see exportMidiFiles): for each /slop
- * file, its name, its tempo and the names of its tracks. In a file, all tracks have the tempo of the file. /slop
+ * file, its name, its tempo and the names of its tracks. In a file, all tracks have the tempo of the file. Then the /slop
+ * `notes`: the warnings of the export, which tell what the export changed. /slop
  */
-export function tempoPartsInfo(files: { name: string; sequence: Sequence }[]): string {
+export function tempoPartsInfo(files: { name: string; sequence: Sequence }[], notes: string[] = []): string {
   // [COPY] [USER-FACING] /slop
   const lines = ['The tracks of this song have different tempos in the game, so each tempo has its own MIDI file.', 'Start all files at the same time to hear the music as in the game.'];
   for (const file of files) {
     // [COPY] [USER-FACING] /slop
     lines.push('', file.name, `  Tempo: ${tempoText(file.sequence.tempo)}`, '  Tracks:', ...file.sequence.tracks.map((track, index) => `    ${track.name ?? `Track ${index + 1}`}`));
   }
+  // [COPY] [USER-FACING] /slop
+  if (notes.length > 0) lines.push('', NOTES_HEADING, ...notes.map((note) => `  - ${note}`));
   return `${lines.join('\n')}\n`;
 }
 

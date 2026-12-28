@@ -5,7 +5,7 @@ import { exportMidi, exportMidiFiles, tempoPartsInfo } from '../../core/src/expo
 import { findAllSongs, type KnownSong } from '../../core/src/profiles.ts';
 import { loadRom } from '../../core/src/rom.ts';
 import { midiStats } from './lib/midi.ts';
-import { TEMPO_INFO_FILE, type Nick64Commands } from './lib/nick64-protocol.ts';
+import { INFO_FILE, type Nick64Commands } from './lib/nick64-protocol.ts';
 import type { ExportedFile, ReplyOf, RequestOf } from './lib/protocol.ts';
 
 let songs: KnownSong[] = [];
@@ -63,12 +63,12 @@ const handlers: Handlers = {
       data: file.midi.slice(),
     }));
     if (files.length > 1) {
-      const info = tempoPartsInfo(exported.value.map((file, index) => ({ name: files[index]!.name, sequence: file.sequence })));
-      files.push({ name: TEMPO_INFO_FILE, data: new TextEncoder().encode(info) });
+      const info = tempoPartsInfo(exported.value.map((file, index) => ({ name: files[index]!.name, sequence: file.sequence })), messages);
+      files.push({ name: INFO_FILE, data: new TextEncoder().encode(info) });
       // Each song with tempo parts has an info file, so in a zip of many songs, its files go into their own folder. /slop
       for (const file of files) file.folder = base;
       // [COPY] [USER-FACING] /slop
-      messages.unshift(`The tracks of this song have different tempos in the game, so it has ${files.length} MIDI files, one for each tempo. Start all files at the same time to hear the music as in the game.`);
+      messages.unshift(`The tracks of this song have different tempos in the game, so it has ${exported.value.length} MIDI files, one for each tempo. Start all files at the same time to hear the music as in the game.`);
     }
     return { files, messages: messages.join('\n') };
   },

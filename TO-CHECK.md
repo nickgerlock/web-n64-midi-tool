@@ -28,17 +28,15 @@ The driver of Goemon's Great Adventure gives each track its own tempo, so the ga
 core/FUTURE.md). Nick64 now gives one MIDI file for each tempo. Listen to some split songs, for example Goemon's Great /slop
 Adventure 0x53FC40 (tracks 5 and 6 alone), to make sure that the parts sound correct together. /slop
 
-Each track of the Konami driver has its own tempo. MIDI has one tempo, so Nick64 uses the tempo of the first track that /slop
-sets a tempo, and warns about each track that moves away from it by more than 0.05 seconds (93 of 928 songs). /slop
-Listen to these songs in the game and in the MIDI files, and decide what Nick64 must do with the other tempos. /slop
+Since 2026-12-27, the rule compares the tempos at each step of the driver (see tempoRelation in /slop
+core/src/sequence-formats/konami-tempo.ts). Listen to these songs to check the rule: /slop
+- Castlevania, song at 0x66B2E0: Tracks 5 and 6 have half the tempo, and are now stretched into one file. /slop
+- Hybrid Heaven, song at 0x5A250: Track 3 has tempo 127 in place of 126 for 528 ticks. It is one file, and the notes /slop
+  of the other tracks move by up to 7 ticks. /slop
+- Castlevania, song at 0x65ED30: one track is 1.4% slower for a part of the song. It is now 2 files. /slop
 
-- Goemon's Great Adventure, song at 0x56D9A0: Track 9 is at 35 beats per minute, and Track 1 is at 112. /slop
-- Goemon's Great Adventure, song at 0x547450: Track 1 slows to 40 beats per minute, and Track 3 stays at 130. /slop
-- International Superstar Soccer '98, songs at 0x9AD0D0 and 0x9AD3F0: one track slows to about a third of its tempo, /slop
-  and the other tracks do not. N64MidiTool cannot read this game. /slop
-- International Track & Field 2000, song at 0x47ADA0: the tempo changes are the same at the start and different later. /slop
-- Hybrid Heaven, song at 0x54130, and Goemon's Great Adventure, songs at 0x547B40 and 0x5483A0: the tracks move apart /slop
-  by more than 2 minutes, after the loops are written out. /slop
+## Tracks that the MIDI writer tunes with RPN 2 /slop
 
-The files from 2026-12-26 are in the scratchpad of that session (temporary): N64MidiTool, Nick64 with the tempo of /slop
-Track 1, and a test version where each track keeps its own tempo. /slop
+If the keys of a melodic track go below 0 or above 127, the writer moves the full track by whole octaves and tunes the /slop
+channel back with RPN 2 (for example Hexen, Army Men, BattleTanx, Rat Attack and some Konami songs). Check that your /slop
+DAW or synthesizer obeys RPN 2: if it does not, these tracks play 1 or more octaves too high or too low. /slop

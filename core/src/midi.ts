@@ -167,7 +167,7 @@ function trackEvents(track: Track, index: number, channel: number, context: Writ
   if (track.percussion && channel !== PERCUSSION_CHANNEL) events.add(0, drumChannelMessage(channel), EVENT_PRIORITY.channelType);
   const bendRange = clamp(track.pitchBendRange ?? DEFAULT_PITCH_BEND_RANGE, 0, 127, 'pitch bend range');
 
-  const sorted = track.events.map((event) => moveIntoKeyRange(event, warn)).sort((a, b) => a.tick - b.tick);
+  const sorted = shiftIntoKeyRange(track, warn).sort((a, b) => a.tick - b.tick);
   const cutoffs = nextTicksOfSameKind(sorted);
   const noteEnds = findNoteEnds(sorted, warn);
   const current: Partial<Record<ControlName, number>> = {};
@@ -345,6 +345,41 @@ function writeNoteOverride(
  * Moves a note whose key is less than 0 or more than 127 by whole octaves into the MIDI key range, so that the note is /slop
  * not lost. A transpose can move a note out of the range, for example in SNG songs. /slop
  */
+/**
+ * Gives the events of a track with all its keys from 0 to 127. /slop
+ * If some keys of a melodic track are not in that range, the full track moves by whole octaves into it, and a coarse /slop
+ * tuning (RPN 2) moves the pitch back by the same octaves. Thus each note keeps its pitch, and notes that are an /slop
+ * octave apart stay on different keys. This is correct because the drivers that give such keys (Konami, SNG) select /slop
+ * the sample of a note from its instrument, not from its key. On a percussion track, a key selects a drum, so each /slop
+ * note moves by itself (see moveIntoKeyRange), as also on a track whose keys cover more than 128 keys. /slop
+ */
+function shiftIntoKeyRange(track: Track, warn: (message: string) => void): SequenceEvent[] {
+  const keys = track.events.flatMap((event) => (event.type === 'note' && Number.isInteger(event.key) ? [event.key] : []));
+  const lowest = Math.min(...keys);
+  const highest = Math.max(...keys);
+  if (keys.length === 0 || (lowest >= 0 && highest <= 127)) return track.events;
+  const octaves = lowest < 0 ? Math.ceil(-lowest / 12) : -Math.ceil((highest - 127) / 12);
+  const semitones = octaves * 12;
+  const fits = lowest + semitones >= 0 && highest + semitones <= 127;
+  const tunings = [-semitones, ...track.events.flatMap((event) => (event.type === 'coarseTune' ? [event.semitones - semitones] : []))];
+  if (track.percussion || !fits || tunings.some((value) => value < -64 || value > 63)) {
+    return track.events.map((event) => moveIntoKeyRange(event, warn));
+  }
+  const events = track.events.map((event): SequenceEvent => {
+    if (event.type === 'coarseTune') return { ...event, semitones: event.semitones - semitones };
+    if (event.type !== 'note') return event;
+    return { ...event, key: event.key + semitones, ...(event.glide && { glide: { ...event.glide, fromKey: event.glide.fromKey + semitones } }) };
+  });
+  if (!track.events.some((event) => event.type === 'coarseTune' && event.tick === 0)) events.push({ type: 'coarseTune', tick: 0, semitones: -semitones });
+  const count = Math.abs(octaves);
+  const amount = `${count} ${count === 1 ? 'octave' : 'octaves'}`;
+  // [COPY] [USER-FACING] /slop
+  warn(
+    `its keys go from ${lowest} to ${highest}, but MIDI keys go from 0 to 127. Thus the keys move ${amount} ${octaves > 0 ? 'up' : 'down'}, and the channel is tuned ${amount} ${octaves > 0 ? 'down' : 'up'} (RPN 2), so that the notes sound as in the game. A synthesizer that ignores RPN 2 plays them ${amount} too ${octaves > 0 ? 'high' : 'low'}.`,
+  );
+  return events;
+}
+
 function moveIntoKeyRange(event: SequenceEvent, warn: (message: string) => void): SequenceEvent {
   if (event.type !== 'note' || !Number.isInteger(event.key) || (event.key >= 0 && event.key <= 127)) return event;
   const octaves = event.key < 0 ? Math.ceil(-event.key / 12) : -Math.ceil((event.key - 127) / 12);

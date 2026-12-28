@@ -104,7 +104,7 @@ test('gives the tempo and the tracks of each tempo part in the info text', () =>
   const info = tempoPartsInfo([
     { name: 'Song (tempo part 1 of 2).mid', sequence: sequence(['Track 1', 'Track 2'], [{ tick: 0, beatsPerMinute: 128 }]) },
     { name: 'Song (tempo part 2 of 2).mid', sequence: sequence(['Track 3'], [{ tick: 0, beatsPerMinute: 100 }, { tick: 96, beatsPerMinute: 90.5, rampLength: 48 }]) },
-  ]);
+  ], ['Track 3: a warning.']);
   assert.equal(
     info,
     [
@@ -121,6 +121,9 @@ test('gives the tempo and the tracks of each tempo part in the info text', () =>
       '  Tempo: 100 BPM at the start, then it changes (from 90.5 BPM to 100 BPM)',
       '  Tracks:',
       '    Track 3',
+      '',
+      'Notes about the conversion (what Nick64 changed, and what is not as in the game):',
+      '  - Track 3: a warning.',
       '',
     ].join('\n'),
   );

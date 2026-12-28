@@ -306,17 +306,26 @@ function decode(bytes: Uint8Array, dcRule: DcRule | undefined): Result<Sequence>
   }
 
   // Each voice of the driver has its own tempo. A MIDI file has one tempo, so voices whose tempos phase go into /slop
-  // separate parts (see sameTempo). In a part, the ticks of each voice move to the times of the first voice of the /slop
+  // separate parts (see tempoRelation). In a part, the ticks of each voice move to the times of the first voice of the /slop
   // part (see tickMapping). The sequence itself has all voices, with the tempo of the first part. /slop
   const voices = read.flatMap((track, index) => (index % 2 === 0 && [...track.events, ...read[index + 1]!.events].some((event) => event.type === 'note') ? [index] : []));
   const tempoTracks = new Map(voices.map((index) => [index, tempoTrack(read[index]!, read[index + 1]!)]));
-  const groups = tempoGroups(voices.map((index) => tempoTracks.get(index)!)).map((group) => group.map((member) => voices[member]!));
+  const tempoGroupsOfVoices = tempoGroups(voices.map((index) => tempoTracks.get(index)!));
+  const groups = tempoGroupsOfVoices.map((group) => group.members.map((member) => voices[member]!));
   const retimed = [...read];
-  for (const group of groups) {
-    const leader = tempoTracks.get(group[0]!)!;
-    for (const index of group.slice(1)) {
-      const mapping = tickMapping(tempoTracks.get(index)!, leader);
-      for (const position of [index, index + 1]) retimed[position] = retimeTrack(read[position]!, mapping);
+  for (const [groupIndex, group] of groups.entries()) {
+    const leader = group[0]!;
+    for (const [position, index] of group.entries()) {
+      if (position === 0) continue;
+      const relation = tempoGroupsOfVoices[groupIndex]!.relations[position]!;
+      const mapping = tickMapping(tempoTracks.get(index)!, tempoTracks.get(leader)!, relation.scale);
+      let moved = 0;
+      for (const track of [index, index + 1]) {
+        retimed[track] = retimeTrack(read[track]!, mapping);
+        read[track]!.events.forEach((event, eventIndex) => (moved = Math.max(moved, Math.abs(retimed[track]!.events[eventIndex]!.tick - event.tick))));
+      }
+      const warning = retimeWarning(names[index]!, names[leader]!, relation.scale, moved);
+      if (warning) warnings.add(warning);
     }
   }
   const sequenceOf = (group: number[], parts: number[][], partWarnings: WarningList) =>
@@ -325,6 +334,22 @@ function decode(bytes: Uint8Array, dcRule: DcRule | undefined): Result<Sequence>
   const all = sequenceOf(groups[0]!, groups, new WarningList());
   const tempoParts = groups.map((group) => sequenceOf(group, [group], warnings));
   return success({ ...all, tempoParts }, warnings.list());
+}
+
+/**
+ * The warning for a voice whose ticks move to the ticks of the first voice of its tempo part. `moved` is the largest /slop
+ * number of ticks by which an event moved. /slop
+ */
+function retimeWarning(name: string, leader: string, scale: number, moved: number): string | undefined {
+  if (scale !== 1) {
+    // [COPY] [USER-FACING] /slop
+    const tempo = scale > 1 ? `1/${scale} of the tempo` : `${1 / scale} times the tempo`;
+    // [COPY] [USER-FACING] /slop
+    return `${name}: in the game, its tempo is ${tempo} of ${leader}. Its notes are stretched to the ticks of ${leader}, so that they play at their correct times.`;
+  }
+  if (moved === 0) return undefined;
+  // [COPY] [USER-FACING] /slop
+  return `${name}: in the game, its tempo is a little different from the tempo of ${leader}. Its notes are moved by up to ${moved} ${moved === 1 ? 'tick' : 'ticks'} to the ticks of ${leader}, so that they play at their correct times.`;
 }
 
 /** The tempo commands and the loop of a voice, from its melodic track and its drum track. /slop */
@@ -601,19 +626,17 @@ function playTrack(data: ByteReader, offset: number, dcRule: DcRule | undefined,
         stopTied();
         // [COPY] [USER-FACING] /slop
         if (noteByte < FIRST_DRUM_NOTE) return failure(`the drum at ${hex(cursor.offset - 1)} has the number ${hex(noteByte)}, which is not a drum`);
-        if (velocity > 0) drums.push({ type: 'note', tick, length, key: Math.min(noteByte - FIRST_DRUM_NOTE + DRUM_KEY_BASE, 0x7f), velocity });
+        const drumKey = noteByte - FIRST_DRUM_NOTE + DRUM_KEY_BASE;
+        // [COPY] [USER-FACING] /slop
+        if (drumKey > 0x7f) warnings.add(`${name}: the drum ${hex(noteByte)} has no MIDI key (its key would be ${drumKey}), so it plays as the drum on key 127.`);
+        if (velocity > 0) drums.push({ type: 'note', tick, length, key: Math.min(drumKey, 0x7f), velocity });
         lastPitch = undefined;
         tick += duration;
         continue;
       }
 
-      let key = noteByte + coarseTune;
-      if (key < 0 || key > 0x7f) {
-        const octaves = key < 0 ? Math.ceil(-key / 12) : -Math.ceil((key - 0x7f) / 12);
-        // [COPY] [USER-FACING] /slop
-        warnings.add(`${name}: a note has the key ${key}, which is not a MIDI key. It moves ${Math.abs(octaves)} octaves ${octaves > 0 ? 'up' : 'down'}.`);
-        key += octaves * 12;
-      }
+      // The key can be outside the MIDI keys: the MIDI writer moves the track into them (see shiftIntoKeyRange). /slop
+      const key = noteByte + coarseTune;
       const staticBend = (fineTune * 4 + offsets.pitch) / PITCH_UNIT;
       const pitch = key * PITCH_UNIT + fineTune * 4 + offsets.pitch;
       if (portamentoSpeed !== 0 && lastPitch !== undefined && lastPitch !== pitch) {
