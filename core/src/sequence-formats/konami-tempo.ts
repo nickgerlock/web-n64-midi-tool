@@ -110,7 +110,7 @@ export interface TempoRelation {
  *   steps. In a ramp, the check compares the tempos at the end of the ramp, so a ramp 1 tick later is the same. /slop
  * - Or, with the same tempo, the two tracks are never more than a sixteenth note apart (for example, one tempo /slop
  *   change of 1 for a short part of the track). /slop
- * If both tracks loop, the distance between them must also be the same after each repeat of their common loop. /slop
+ * If both tracks loop, the distance between them must also be the same after each pass of the longer loop. /slop
  * Then the ticks of the track move to the ticks of the leader (see tickMapping), so all notes play at their correct /slop
  * times. /slop
  */
@@ -152,7 +152,7 @@ const RATIOS = [
   { scale: 1 / 4, faster: 4, slower: 1 },
 ] as const;
 
-/** The part of two tracks that the check compares, and the check of their common loop if both loop. /slop */
+/** The part of two tracks that the check compares, and the check of their loops if both loop. /slop */
 interface Span {
   leaderTicks: number;
   trackTicks: number;
@@ -163,10 +163,10 @@ interface Span {
 
 function commonSpan(leader: TempoTrack, track: TempoTrack): Span {
   if (leader.loop && track.loop) {
-    const lengths = [leader.loop.end - leader.loop.start, track.loop.end - track.loop.start];
-    const common = (lengths[0]! / greatestCommonDivisor(lengths[0]!, lengths[1]!)) * lengths[1]!;
-    // A common loop that is very long is not useful: then compare a number of passes of the longer loop. /slop
-    const period = Math.min(common, MAX_COMMON_LOOP_FACTOR * Math.max(...lengths));
+    // The check does not wait until the two loops start at the same time again, because that can take millions of /slop
+    // ticks. It compares passes of the longer loop. If the loops do not fit into each other, the check can find a /slop
+    // difference that is not real: then the tracks go into two files, which is the safe result. /slop
+    const period = Math.max(leader.loop.end - leader.loop.start, track.loop.end - track.loop.start);
     const start = Math.max(leader.loop.start, track.loop.start);
     const until = start + 3 * period;
     const passes = (leaderSteps: Float64Array, trackSteps: Float64Array) => {
@@ -184,9 +184,6 @@ function commonSpan(leader: TempoTrack, track: TempoTrack): Span {
 
 /** The number of steps by which two tracks can be apart on each pass because of the remainders of the counters. /slop */
 const COUNTER_TOLERANCE = 2;
-
-/** If the common loop of two tracks is longer than this number of times their longer loop, the check uses fewer passes. /slop */
-const MAX_COMMON_LOOP_FACTOR = 64;
 
 /** The largest number of ticks between two tracks at the same step, until `lastStep`. /slop */
 function tickDistance(leaderSteps: Float64Array, trackSteps: Float64Array, lastStep: number): number {
@@ -252,10 +249,6 @@ export function tempoGroups(tracks: TempoTrack[]): TempoGroup[] {
     if (!placed) groups.push({ members: [index], relations: [{ scale: 1 }] });
   }
   return groups;
-}
-
-function greatestCommonDivisor(a: number, b: number): number {
-  return b === 0 ? a : greatestCommonDivisor(b, a % b);
 }
 
 /**
